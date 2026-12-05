@@ -19,6 +19,8 @@
   let endpoint = localStorage.getItem(KEY) || "";
   let mode = sameOrigin ? "live" : "demo";       // "live" = /v1 and /api go to a dashboard; "demo" = built-in engine
   let gate = null;                                // {url, queue, busy} while the class gate is up and the PS5 answers
+  let gateFrame = null;                           // <iframe> with the live console inline (no separate page)
+  let liveHidden = false;                         // user pressed "Show demo view": keep it hidden until re-enabled
   const t0 = Date.now();
   const demoReqs = [];
   const wave = (n, a, b) => Array.from({length: n}, (_, i) => +(a + (b - a) * (0.5 + 0.5 * Math.sin(i * 0.7 + a))).toFixed(1));
@@ -36,15 +38,39 @@
     const how = `<a style="${btn}" href="how-it-works.html">How it works</a>`;
     if (gate) {
       bar.style.cssText += ";background:#0d4a2a;color:#c9f5dc";
-      bar.innerHTML = `<b>PS5 is live.</b> Class access: one person at a time, 3-minute turns` +
-        ` (${gate.queue ? gate.queue + " waiting" : gate.busy ? "someone is using it" : "free now"}). Password from your instructor.` +
-        `<span style="flex:1"></span><a style="${btn}" target="_blank" rel="noopener" href="${gate.url}/gate">Open the live PS5</a>${how}`;
+      const wait = gate.queue ? gate.queue + " waiting" : gate.busy ? "someone is using it" : "free now";
+      bar.innerHTML = `<b>PS5 is live.</b> Class access: one person at a time, 3-minute turns (${wait}). Password from your instructor.` +
+        `<span style="flex:1"></span><button style="${btn}" id="gate-toggle">${liveHidden ? "Use live console here" : "Show demo view"}</button>` +
+        `<a style="${btn}" target="_blank" rel="noopener" href="${gate.url}/gate">Open in a new tab</a>${how}`;
+      bar.querySelector("#gate-toggle").onclick = () => toggleGate(liveHidden);
+      showGate(liveHidden ? null : gate);
     } else {
+      showGate(null);
       bar.style.cssText += ";background:#5a3b00;color:#ffe3a3";
       bar.innerHTML = "<b>Demo mode:</b> the PS5 is offline, so answers and stats are simulated. This page checks again every 20 s." +
         `<span style="flex:1"></span><button style="${btn}" id="sh-retry">Check PS5 now</button>${how}`;
       bar.querySelector("#sh-retry").onclick = probe;
     }
+  }
+  function showGate(g) {                           // g = gate URL to show inline; null hides the iframe
+    if (!g || liveHidden) { if (gateFrame) gateFrame.style.display = "none"; return; }
+    if (!gateFrame || gateFrame.dataset.url !== g.url) {
+      if (gateFrame) gateFrame.remove();
+      gateFrame = document.createElement("iframe");
+      gateFrame.dataset.url = g.url;
+      gateFrame.title = "Live PS5 console";
+      gateFrame.style.cssText = "position:fixed;z-index:99990;top:34px;left:0;width:100%;height:calc(100% - 34px);border:0;background:#141a1f";
+      gateFrame.src = g.url + "/";
+      document.body.appendChild(gateFrame);
+    } else {
+      gateFrame.style.display = "block";
+    }
+  }
+  function toggleGate(show) {                      // hide returns to the demo view; show re-embeds the gate UI
+    liveHidden = !show;
+    if (!show && gateFrame) { gateFrame.dataset.url = ""; gateFrame.remove(); gateFrame = null; }
+    showGate(gate);
+    setBanner();
   }
   async function timed(url, ms = 4000) {
     const c = new AbortController();
