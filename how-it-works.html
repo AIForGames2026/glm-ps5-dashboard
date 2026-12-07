@@ -18,12 +18,13 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid 
 </style></head><body><main>
 <p><a href="./">&larr; Back to the dashboard</a></p>
 <h1>How the PS5 AI engine works</h1>
-<p class="mut">A PlayStation 5 has <b>16 GB of unified GDDR6</b> (Zen 2 + RDNA 2) and a fast Gen 4 NVMe SSD. This appliance runs custom Vulkan compute engines (RADV/ACO) for two mixture-of-experts models, switchable in one click on the console:</p>
+<p class="mut">A PlayStation 5 has <b>16 GB of unified GDDR6</b> (Zen 2 + RDNA 2) and a fast Gen 4 NVMe SSD. This appliance runs custom Vulkan compute engines (RADV/ACO) for three mixture-of-experts model families, switchable in one click on the console:</p>
 
 <div class="card"><table>
 <tr><th>Model &amp; mode</th><th>Footprint</th><th>Speed</th><th>How it fits in 16 GB</th></tr>
 <tr><td><b>Qwen4-35B-A3B</b> (default, 2.65bpw + K4 trunk)</td><td>11.4 GB GPU + 752 MB lowmem</td><td><b>~92 tok/s</b> (MTP)<br>~700 tok/s prefill<br>4 concurrent slots (~100–126 tok/s agg.)</td><td><b>100% GPU-resident</b> routed experts + Q4 sparse KV (<b>1M logical context</b> paged to NVMe) + on-demand GPU vision + <code>/dev/ps5lowmem</code> embeddings/N-gram.</td></tr>
 <tr><td><b>Qwen4-35B-A3B Hybrid</b> (3.17bpw + K4 trunk)</td><td>37/41 layers GPU + 320 MB L2 + NVMe</td><td><b>~65–71 tok/s</b></td><td>3-tier expert pool: GDDR6 L1 LFU + <code>/dev/ps5lowmem</code> L2 + <code>io_uring</code> NVMe L3.</td></tr>
+<tr><td><b>Qwen3.8-Flash-Next</b> (125B total, 6B active)</td><td>45 GB EXL3 3.18bpw + 95 GB N-gram</td><td><b>~53–58 tok/s</b></td><td>512 fine experts (top-10) streamed from NVMe + <code>/dev/ps5lowmem</code> tier + MTP/PLD + K4V4 262k KV.</td></tr>
 <tr><td><b>GLM-5.3-Flash</b> (321B total, 18B active)</td><td>~11.5 GB pool + 74 GB NVMe pack</td><td><b>~12–20 tok/s</b></td><td>Does not fit in 16 GB; keeps hot experts in a RAM pool and <b>streams misses from NVMe</b> with cache-aware routing.</td></tr>
 </table></div>
 
