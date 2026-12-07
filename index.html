@@ -19,8 +19,6 @@
   let endpoint = localStorage.getItem(KEY) || "";
   let mode = sameOrigin ? "live" : "demo";       // "live" = /v1 and /api go to a dashboard; "demo" = built-in engine
   let gate = null;                                // {url, queue, busy} while the class gate is up and the PS5 answers
-  let gateFrame = null;                           // <iframe> with the live console inline (no separate page)
-  let liveHidden = false;                         // user pressed "Show demo view": keep it hidden until re-enabled
   const t0 = Date.now();
   const demoReqs = [];
   const wave = (n, a, b) => Array.from({length: n}, (_, i) => +(a + (b - a) * (0.5 + 0.5 * Math.sin(i * 0.7 + a))).toFixed(1));
@@ -38,39 +36,19 @@
     const how = `<a style="${btn}" href="how-it-works.html">How it works</a>`;
     if (gate) {
       bar.style.cssText += ";background:#0d4a2a;color:#c9f5dc";
-      const wait = gate.queue ? gate.queue + " waiting" : gate.busy ? "someone is using it" : "free now";
-      bar.innerHTML = `<b>PS5 is live.</b> Class access: one person at a time, 3-minute turns (${wait}). Password from your instructor.` +
-        `<span style="flex:1"></span><button style="${btn}" id="gate-toggle">${liveHidden ? "Use live console here" : "Show demo view"}</button>` +
-        `<a style="${btn}" target="_blank" rel="noopener" href="${gate.url}/gate">Open in a new tab</a>${how}`;
-      bar.querySelector("#gate-toggle").onclick = () => toggleGate(liveHidden);
-      showGate(liveHidden ? null : gate);
+      const mins = Math.max(1, Math.round((gate.turn_s || 180) / 60));
+      const slots = gate.slots || 1;
+      const cap = slots > 1 ? `up to ${slots} people at once` : "one person at a time";
+      const avail = gate.queue ? `${gate.queue} waiting` : gate.busy ? "slots full" : (slots > 1 ? `${gate.active || 0}/${slots} active` : "free now");
+      const mtag = gate.model ? ` (${gate.model})` : "";
+      bar.innerHTML = `<b>PS5 is live${mtag}.</b> Class access: ${cap}, ${mins}-min turns (${avail}). Password from your instructor.` +
+        `<span style="flex:1"></span><a style="${btn}" target="_blank" rel="noopener" href="${gate.url}/gate">Open live PS5</a>${how}`;
     } else {
-      showGate(null);
       bar.style.cssText += ";background:#5a3b00;color:#ffe3a3";
       bar.innerHTML = "<b>Demo mode:</b> the PS5 is offline, so answers and stats are simulated. This page checks again every 20 s." +
         `<span style="flex:1"></span><button style="${btn}" id="sh-retry">Check PS5 now</button>${how}`;
       bar.querySelector("#sh-retry").onclick = probe;
     }
-  }
-  function showGate(g) {                           // g = gate URL to show inline; null hides the iframe
-    if (!g || liveHidden) { if (gateFrame) gateFrame.style.display = "none"; return; }
-    if (!gateFrame || gateFrame.dataset.url !== g.url) {
-      if (gateFrame) gateFrame.remove();
-      gateFrame = document.createElement("iframe");
-      gateFrame.dataset.url = g.url;
-      gateFrame.title = "Live PS5 console";
-      gateFrame.style.cssText = "position:fixed;z-index:99990;top:34px;left:0;width:100%;height:calc(100% - 34px);border:0;background:#141a1f";
-      gateFrame.src = g.url + "/";
-      document.body.appendChild(gateFrame);
-    } else {
-      gateFrame.style.display = "block";
-    }
-  }
-  function toggleGate(show) {                      // hide returns to the demo view; show re-embeds the gate UI
-    liveHidden = !show;
-    if (!show && gateFrame) { gateFrame.dataset.url = ""; gateFrame.remove(); gateFrame = null; }
-    showGate(gate);
-    setBanner();
   }
   async function timed(url, ms = 4000) {
     const c = new AbortController();
@@ -88,7 +66,7 @@
       const lj = await (await timed("live.json?" + Date.now())).json();
       if (lj && lj.url) {
         const h = await (await timed(lj.url.replace(/\/+$/, "") + "/gate/health")).json();
-        if (h && h.ok && h.ps5) gate = {url: lj.url.replace(/\/+$/, ""), queue: h.queue || 0, busy: !!h.busy};
+        if (h && h.ok && h.ps5) gate = {url: lj.url.replace(/\/+$/, ""), model: h.model || "", queue: h.queue || 0, busy: !!h.busy, active: h.active || 0, slots: h.slots || 1, turn_s: h.turn_s || 180};
       }
     } catch (e) { /* no live.json, tunnel down, or PS5 down: stay in demo */ }
     setBanner();
@@ -106,13 +84,14 @@
     const avg = (k) => last.length ? +(last.reduce((a, r) => a + r[k], 0) / last.length).toFixed(1) : null;
     const iso = (d) => new Date(d).toISOString().slice(0, 19);
     return {now: iso(Date.now()), live: {state: "idle", queued: 0},
-      upstream: {ok: true, demo: true, model: "glm-5.3-flash (demo)", ctx: 262144, slots: 5673, pool_gib: 11.5, resident_gib: 2.1},
+      upstream: {ok: true, demo: true, model: "qwen4-35b-a3b-ps5 (demo)", ctx: 1048576, res_ctx: 254976, slot_ctx: 63488, max_batch: 4, mode: "resident", resident_gib: 11.39, mtp: 3, vision: 1,
+        batch: {active: 0, max_batch: 4, slot_ctx: 63488, l2_hits: 0, slots: [0, 1, 2, 3].map(i => ({slot: i, active: false, pos: 0, prompt: 0, gen: 0, reused: 0, tps: 0}))}},
       engine: {}, hw: {},
-      history: {soc_temp: wave(60, 52, 58), nvme_temp: wave(60, 40, 46), mem_used: wave(60, 13.8, 14.2), cpu: wave(60, 5, 20), disk_read: wave(60, 1, 5), tok_s: wave(60, 10, 13), power: []},
-      static: {host: "demo", cpu_count: 8, listen: location.origin, mtp: null, started: iso(t0), gpu_name: "AMD Oberon · GFX1013 (RDNA 2) [simulated]", cus: 40, kernel: "demo", ai_mode: true, cpu_name: "Zen 2 [simulated]"},
-      per_request: {gen_tps: last.map(r => r.gen_tps), prefill_tps: last.map(r => r.prefill_tps), ttft: last.map(r => r.ttft), hit_pct: last.map(() => 91), accept_pct: last.map(() => 61), reuse_pct: last.map(() => 75)},
+      history: {soc_temp: wave(60, 56, 62), nvme_temp: wave(60, 40, 45), mem_used: wave(60, 14.0, 14.4), cpu: wave(60, 4, 18), disk_read: wave(60, 0, 2), tok_s: wave(60, 86, 94), power: []},
+      static: {host: "demo", cpu_count: 8, listen: location.origin, mtp: 3, started: iso(t0), gpu_name: "AMD Oberon · GFX1013 (RDNA 2) [simulated]", cus: 40, kernel: "demo", ai_mode: true, cpu_name: "Zen 2 [simulated]"},
+      per_request: {gen_tps: last.map(r => r.gen_tps), prefill_tps: last.map(r => r.prefill_tps), ttft: last.map(r => r.ttft), hit_pct: last.map(() => 100), accept_pct: last.map(() => 95), reuse_pct: last.map(() => 92)},
       median_last20: {gen_tps: avg("gen_tps"), ttft: avg("ttft"), prefill_tps: avg("prefill_tps")},
-      totals: {requests: demoReqs.length, read: 0, reused: 0, reused_pct: 0, output: demoReqs.reduce((a, r) => a + r.completion, 0), since: iso(t0), prefill_tps: 80, decode_tps: 12},
+      totals: {requests: demoReqs.length, read: 0, reused: 0, reused_pct: 0, output: demoReqs.reduce((a, r) => a + r.completion, 0), since: iso(t0), prefill_tps: 710, decode_tps: 92},
       requests: demoReqs.slice(-50)};
   }
   function chat(body) {
@@ -121,16 +100,16 @@
       const m = JSON.parse(body).messages.slice(-1)[0].content;
       last = typeof m === "string" ? m : (m.find(p => p.text) || {}).text || "";
     } catch (e) {}
-    const text = "**Demo mode.** The PS5 running GLM-5.3-Flash is offline right now, so this reply is canned, not generated by the model.\n\n" +
-      "You said: \"" + last.slice(0, 200) + "\"\n\nWhen the PS5 is live (see the green banner), the live console streams real tokens, with prefill/decode speeds and cache stats.";
+    const text = "**Demo mode.** The PS5 AI appliance (Qwen4-35B-A3B & GLM-5.3-Flash) is offline right now, so this reply is simulated, not generated by the model.\n\n" +
+      "You said: \"" + last.slice(0, 200) + "\"\n\nWhen the PS5 is live (see the green banner above), the live console streams real tokens at ~90 tok/s with prefill/decode speeds, batching slots, and cache stats.";
     const enc = new TextEncoder(), ev = [];
     ev.push({choices: [{delta: {reasoning_content: "Console unreachable; replying from the built-in demo. "}}]});
     for (let i = 0; i < text.length; i += 6) ev.push({choices: [{delta: {content: text.slice(i, i + 6)}}]});
     const toks = Math.ceil(text.length / 4);
     ev.push({choices: [{index: 0, delta: {}, finish_reason: "stop"}], usage: {prompt_tokens: 120, completion_tokens: toks, completion_tokens_details: {reasoning_tokens: 12},
-      ps5lm: {reused: 90, hit: 0.91, reads_per_tok: 3.2, gpu_ms: 21.5, io_ms: 4.1, spec_acc: 0.6, tps: 12, effort: "low", prompt_from: "demo"}}});
-    demoReqs.push({ts: new Date().toISOString().slice(0, 19), path: "/v1/chat/completions", stream: true, status: 200, aborted: false, prompt: 120, cached: 90,
-      completion: toks, reasoning: 12, ttft: 0.4, gen_time: +(toks / 12).toFixed(1), total: +(toks / 12 + 0.4).toFixed(1), gen_tps: 12, e2e_tps: 11, prefill_tps: 80, hit: 0.91, spec_acc: 0.6, effort: "low"});
+      ps5lm: {reused: 108, hit: 1.0, gpu_ms: 8.7, spec_acc: 0.95, tps: 92, effort: "low", prompt_from: "demo"}}});
+    demoReqs.push({ts: new Date().toISOString().slice(0, 19), path: "/v1/chat/completions", stream: true, status: 200, aborted: false, prompt: 120, cached: 108,
+      completion: toks, reasoning: 12, ttft: 0.18, gen_time: +(toks / 92).toFixed(2), total: +(toks / 92 + 0.18).toFixed(2), gen_tps: 92, e2e_tps: 86, prefill_tps: 710, hit: 1.0, spec_acc: 0.95, effort: "low"});
     const stream = new ReadableStream({async start(c) {
       await new Promise(r => setTimeout(r, 400));
       for (const e of ev) { c.enqueue(enc.encode("data: " + JSON.stringify(e) + "\n\n")); await new Promise(r => setTimeout(r, 25)); }
@@ -141,9 +120,10 @@
   }
   function demo(path, init) {
     if (path.startsWith("/api/stats")) return json(stats());
+    if (path.startsWith("/api/models")) return json({active: "qwen4-resident-k4", switching: false, models: [{id: "qwen4-resident-k4", label: "Qwen4-35B-A3B · 2.65b K4 (demo)", available: true}]});
     if (path.startsWith("/api/tools")) return json({tools: []});
-    if (path.startsWith("/api/tool")) return json({error: "tools need the live console"}, 503);
-    if (path.startsWith("/v1/models")) return json({data: [{id: "glm-5.3-flash (demo)", capabilities: {input: ["text"]}}]});
+    if (path.startsWith("/api/tool") || path.startsWith("/api/switch")) return json({error: "needs the live PS5 console"}, 503);
+    if (path.startsWith("/v1/models")) return json({data: [{id: "qwen4-35b-a3b-ps5 (demo)", capabilities: {input: ["text"]}}]});
     if (path.startsWith("/v1/chat/completions")) return chat((init && init.body) || "{}");
     return json({error: "demo mode: not available"}, 503);
   }
@@ -165,7 +145,7 @@
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GLM-5.3-Flash · PS5</title>
+<title>Qwen4-35B-A3B · PS5</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+CiAgPCEtLSBUaGUgdGFiIGljb246IHRoZSBsYXllciBzdGFjayB0aGUgYXBwJ3MgcGFuZWxzIHVzZSAoc2VydmUvd2ViL3Nwcml0ZS5zdmcsIGktbGF5ZXJzKSwKICAgICAgIGRyYXduIGJvbGQgZW5vdWdoIHRvIHN0YXkgcmVhZGFibGUgYXQgMTYgcHguIC0tPgogIDxwYXRoIGQ9Ik0xNiAyLjM4IDI4LjQyIDkuMDggMTYgMTUuNzggMy41OCA5LjA4WiIgZmlsbD0iIzEwYjk4MSIvPgogIDxwYXRoIGQ9Ik0zLjU4IDE0LjggMTYgMjEuNSAyOC40MiAxNC44IiBmaWxsPSJub25lIiBzdHJva2U9IiMxMGI5ODEiIHN0cm9rZS13aWR0aD0iMy42NyIKICAgICAgICBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIG9wYWNpdHk9IjAuOTIiLz4KICA8cGF0aCBkPSJNMy41OCAyMS4yOCAxNiAyNy45OCAyOC40MiAyMS4yOCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTBiOTgxIiBzdHJva2Utd2lkdGg9IjMuNjciCiAgICAgICAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBvcGFjaXR5PSIwLjc4Ii8+Cjwvc3ZnPgo=">
 <style>
 /* Strata UI — tokens. Derived from the Gainsty design system.
@@ -550,19 +530,49 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
 .art-status{padding:6px 12px;font-size:var(--st-fs-xs);color:var(--st-ink-muted);border-top:1px solid var(--st-line);font-variant-numeric:tabular-nums}
 .art-empty{margin:auto;color:var(--st-ink-muted);font-size:var(--st-fs-sm);padding:24px;text-align:center}
 @media (max-width:900px){.art-panel{position:fixed;inset:0;z-index:50;width:auto;max-width:none;min-width:0;border-left:0}.art-resize{display:none}}
+/* Strata engine control, M6 batch slots, web search results */
+.st-model-sel{height:30px;max-width:210px;padding:0 26px 0 12px;border-radius:var(--st-r-pill);border:1px solid var(--st-line);background:var(--st-surface-2);color:var(--st-ink);font:500 var(--st-fs-sm)/1 var(--st-font);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e979f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
+.st-model-sel:hover{border-color:var(--st-accent)}
+.st-model-sel:disabled{opacity:.55;cursor:wait}
+.ctrl-card{display:flex;flex-direction:column;gap:var(--st-s-3)}
+.ctrl-head{display:flex;align-items:center;justify-content:space-between;gap:var(--st-s-3);flex-wrap:wrap}
+.ctrl-actions{display:flex;align-items:center;gap:var(--st-s-2)}
+.model-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--st-s-3)}
+.model-btn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border-radius:var(--st-r-md);border:1px solid var(--st-line);background:var(--st-surface-2);color:var(--st-ink);text-align:left;cursor:pointer;transition:border-color var(--st-dur),background var(--st-dur),transform 120ms}
+.model-btn:hover:not(:disabled){border-color:var(--st-accent);background:var(--st-surface)}
+.model-btn:active:not(:disabled){transform:translateY(1px)}
+.model-btn[data-active="true"]{border-color:var(--st-accent);background:var(--st-accent-tint);box-shadow:inset 0 0 0 1px var(--st-accent)}
+.model-btn:disabled{opacity:.45;cursor:not-allowed}
+.model-btn__name{font-weight:700;font-size:var(--st-fs-sm);color:var(--st-ink)}
+.model-btn__badge{font-size:var(--st-fs-xs);font-weight:600;color:var(--st-accent-text)}
+.model-btn__desc{font-size:11px;line-height:1.35;color:var(--st-ink-muted)}
+.batch-card{display:flex;flex-direction:column;gap:var(--st-s-3)}
+.batch-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--st-s-3)}
+.batch-slot{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:var(--st-r-md);border:1px solid var(--st-line);background:var(--st-surface-2);font-variant-numeric:tabular-nums}
+.batch-slot[data-active="true"]{border-color:var(--st-accent);background:var(--st-accent-tint)}
+.batch-slot__head{display:flex;align-items:center;justify-content:space-between;font-size:var(--st-fs-sm);font-weight:700}
+.batch-slot__meta{font-size:var(--st-fs-xs);color:var(--st-ink-muted);display:flex;justify-content:space-between;gap:6px}
+.web-res-list{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.web-res-item{padding:8px 10px;border-radius:8px;background:var(--st-surface);border:1px solid var(--st-line-soft);font-size:var(--st-fs-xs)}
+.web-res-item a{font-weight:600;color:var(--st-accent-text);word-break:break-word}
+.web-res-item .web-url{display:block;color:var(--st-ink-muted);font-size:11px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.web-res-item .web-snip{margin-top:3px;color:var(--st-ink-soft);line-height:1.45}
+@media (max-width:1100px){.model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.st-model-sel{display:none}.model-grid,.batch-grid{grid-template-columns:1fr}}
 </style>
-<script>try{const v=localStorage.getItem("ps5dash.theme");document.documentElement.dataset.theme=(v&&JSON.parse(v))||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
+<script>try{const v=localStorage.getItem("q4dash.theme");document.documentElement.dataset.theme=(v&&JSON.parse(v))||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="i-chat" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M21 11.5C21 16.194 16.971 20 12 20C10.8 20 9.65 19.78 8.6 19.37L4 20.5L5.2 16.8C3.83 15.34 3 13.5 3 11.5C3 6.806 7.029 3 12 3C16.971 3 21 6.806 21 11.5Z" fill="currentColor"></path><path d="M21 11.5C21 16.194 16.971 20 12 20C10.8 20 9.65 19.78 8.6 19.37L4 20.5L5.2 16.8C3.83 15.34 3 13.5 3 11.5C3 6.806 7.029 3 12 3C16.971 3 21 6.806 21 11.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M8 11.5H8.01M12 11.5H12.01M16 11.5H16.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-activity" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M2 12C2 7.286 2 4.929 3.464 3.464C4.929 2 7.286 2 12 2C16.714 2 19.071 2 20.536 3.464C22 4.929 22 7.286 22 12C22 16.714 22 19.071 20.536 20.536C19.071 22 16.714 22 12 22C7.286 22 4.929 22 3.464 20.536C2 19.071 2 16.714 2 12Z" fill="currentColor"></path><path d="M2 12C2 7.286 2 4.929 3.464 3.464C4.929 2 7.286 2 12 2C16.714 2 19.071 2 20.536 3.464C22 4.929 22 7.286 22 12C22 16.714 22 19.071 20.536 20.536C19.071 22 16.714 22 12 22C7.286 22 4.929 22 3.464 20.536C2 19.071 2 16.714 2 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6 12.5H8.5L10.5 8L13.5 16L15.5 11.5H18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-info" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" fill="currentColor"></path><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 11V16.5M12 7.5H12.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-gauge" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M2 15C2 9.477 6.477 5 12 5C17.523 5 22 9.477 22 15C22 16.5 21.7 17.8 21.1 19H2.9C2.3 17.8 2 16.5 2 15Z" fill="currentColor"></path><path d="M2 15C2 9.477 6.477 5 12 5C17.523 5 22 9.477 22 15C22 16.5 21.7 17.8 21.1 19H2.9C2.3 17.8 2 16.5 2 15Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 15L16 10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M13 15C13 15.552 12.552 16 12 16C11.448 16 11 15.552 11 15C11 14.448 11.448 14 12 14C12.552 14 13 14.448 13 15Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-gpu" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M2 7.5C2 6.12 3.12 5 4.5 5H19.5C20.88 5 22 6.12 22 7.5V15.5C22 16.88 20.88 18 19.5 18H4.5C3.12 18 2 16.88 2 15.5V7.5Z" fill="currentColor"></path><path d="M2 7.5C2 6.12 3.12 5 4.5 5H19.5C20.88 5 22 6.12 22 7.5V15.5C22 16.88 20.88 18 19.5 18H4.5C3.12 18 2 16.88 2 15.5V7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12.5 11.5C12.5 13.433 10.933 15 9 15C7.067 15 5.5 13.433 5.5 11.5C5.5 9.567 7.067 8 9 8C10.933 8 12.5 9.567 12.5 11.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M16 9V14M19 9V14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6 18V20.5M10 18V20.5M14 18V20.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-layers" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M12 3L22 8L12 13L2 8L12 3Z" fill="currentColor"></path><path d="M12 3L22 8L12 13L2 8L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2 16L12 21L22 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-thermometer" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M14 14.76V5C14 3.895 13.105 3 12 3C10.895 3 10 3.895 10 5V14.76C8.8 15.45 8 16.73 8 18.2C8 20.4 9.8 22 12 22C14.2 22 16 20.4 16 18.2C16 16.73 15.2 15.45 14 14.76Z" fill="currentColor"></path><path d="M14 14.76V5C14 3.895 13.105 3 12 3C10.895 3 10 3.895 10 5V14.76C8.8 15.45 8 16.73 8 18.2C8 20.4 9.8 22 12 22C14.2 22 16 20.4 16 18.2C16 16.73 15.2 15.45 14 14.76Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 17.5V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-bolt" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M13 2L4 14H11L10 22L20 9.5H13L13 2Z" fill="currentColor"></path><path d="M13 2L4 14H11L10 22L20 9.5H13L13 2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-memory" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M2 8C2 6.895 2.895 6 4 6H20C21.105 6 22 6.895 22 8V15H2V8Z" fill="currentColor"></path><path d="M2 8C2 6.895 2.895 6 4 6H20C21.105 6 22 6.895 22 8V15H2V8Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6 9.5V11.5M10 9.5V11.5M14 9.5V11.5M18 9.5V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M4 15V18M8 15V18M12 15V18M16 15V18M20 15V18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-cpu" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M6 9C6 7.343 7.343 6 9 6H15C16.657 6 18 7.343 18 9V15C18 16.657 16.657 18 15 18H9C7.343 18 6 16.657 6 15V9Z" fill="currentColor"></path><path d="M6 9C6 7.343 7.343 6 9 6H15C16.657 6 18 7.343 18 9V15C18 16.657 16.657 18 15 18H9C7.343 18 6 16.657 6 15V9Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11C10 10.448 10.448 10 11 10H13C13.552 10 14 10.448 14 11V13C14 13.552 13.552 14 13 14H11C10.448 14 10 13.552 10 13V11Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18V21.5M14.5 18V21.5M2.5 9.5H6M2.5 14.5H6M18 9.5H21.5M18 14.5H21.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-disk" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M2 9C2 7.343 3.343 6 5 6H19C20.657 6 22 7.343 22 9V15C22 16.657 20.657 18 19 18H5C3.343 18 2 16.657 2 15V9Z" fill="currentColor"></path><path d="M2 9C2 7.343 3.343 6 5 6H19C20.657 6 22 7.343 22 9V15C22 16.657 20.657 18 19 18H5C3.343 18 2 16.657 2 15V9Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M6 12H12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M17.5 12H17.51" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-copy" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M8 10C8 8.895 8.895 8 10 8H18C19.105 8 20 8.895 20 10V18C20 19.105 19.105 20 18 20H10C8.895 20 8 19.105 8 18V10Z" fill="currentColor"></path><path d="M8 10C8 8.895 8.895 8 10 8H18C19.105 8 20 8.895 20 10V18C20 19.105 19.105 20 18 20H10C8.895 20 8 19.105 8 18V10Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M16 8V6C16 4.895 15.105 4 14 4H6C4.895 4 4 4.895 4 6V14C4 15.105 4.895 16 6 16H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-check" viewBox="0 0 24 24" fill="none"><path d="M4.5 12.5L9.5 17.5L19.5 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-sun" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M16 12C16 14.209 14.209 16 12 16C9.791 16 8 14.209 8 12C8 9.791 9.791 8 12 8C14.209 8 16 9.791 16 12Z" fill="currentColor"></path><path d="M16 12C16 14.209 14.209 16 12 16C9.791 16 8 14.209 8 12C8 9.791 9.791 8 12 8C14.209 8 16 9.791 16 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-moon" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79Z" fill="currentColor"></path><path d="M21 12.79A9 9 0 1 1 11.21 3A7 7 0 0 0 21 12.79Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-attach" viewBox="0 0 24 24" fill="none"><path d="M21.44 11.05L12.25 20.24A6 6 0 0 1 3.76 11.75L12.33 3.18A4 4 0 1 1 18 8.84L9.41 17.41A2 2 0 0 1 6.58 14.58L15.07 6.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-new-chat" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M21 11.5C21 16.194 16.971 20 12 20C10.8 20 9.65 19.78 8.6 19.37L4 20.5L5.2 16.8C3.83 15.34 3 13.5 3 11.5C3 6.806 7.029 3 12 3C16.971 3 21 6.806 21 11.5Z" fill="currentColor"></path><path d="M21 11.5C21 16.194 16.971 20 12 20C10.8 20 9.65 19.78 8.6 19.37L4 20.5L5.2 16.8C3.83 15.34 3 13.5 3 11.5C3 6.806 7.029 3 12 3C16.971 3 21 6.806 21 11.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 8.5V14.5M9 11.5H15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-download" viewBox="0 0 24 24" fill="none"><path d="M4 15V17C4 18.657 5.343 20 7 20H17C18.657 20 20 18.657 20 17V15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 4V14M12 14L8 10M12 14L16 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-settings" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M12.22 2H11.78A2 2 0 0 0 9.78 4V4.18A2 2 0 0 1 8.78 5.91L8.35 6.16A2 2 0 0 1 6.35 6.16L6.2 6.08A2 2 0 0 0 3.47 6.81L3.25 7.19A2 2 0 0 0 3.98 9.92L4.13 10.02A2 2 0 0 1 5.13 11.74V12.25A2 2 0 0 1 4.13 13.99L3.98 14.08A2 2 0 0 0 3.25 16.81L3.47 17.19A2 2 0 0 0 6.2 17.92L6.35 17.84A2 2 0 0 1 8.35 17.84L8.78 18.09A2 2 0 0 1 9.78 19.82V20A2 2 0 0 0 11.78 22H12.22A2 2 0 0 0 14.22 20V19.82A2 2 0 0 1 15.22 18.09L15.65 17.84A2 2 0 0 1 17.65 17.84L17.8 17.92A2 2 0 0 0 20.53 17.19L20.75 16.8A2 2 0 0 0 20.02 14.07L19.87 13.99A2 2 0 0 1 18.87 12.25V11.75A2 2 0 0 1 19.87 10.01L20.02 9.92A2 2 0 0 0 20.75 7.19L20.53 6.81A2 2 0 0 0 17.8 6.08L17.65 6.16A2 2 0 0 1 15.65 6.16L15.22 5.91A2 2 0 0 1 14.22 4.18V4A2 2 0 0 0 12.22 2Z" fill="currentColor"></path><path d="M12.22 2H11.78A2 2 0 0 0 9.78 4V4.18A2 2 0 0 1 8.78 5.91L8.35 6.16A2 2 0 0 1 6.35 6.16L6.2 6.08A2 2 0 0 0 3.47 6.81L3.25 7.19A2 2 0 0 0 3.98 9.92L4.13 10.02A2 2 0 0 1 5.13 11.74V12.25A2 2 0 0 1 4.13 13.99L3.98 14.08A2 2 0 0 0 3.25 16.81L3.47 17.19A2 2 0 0 0 6.2 17.92L6.35 17.84A2 2 0 0 1 8.35 17.84L8.78 18.09A2 2 0 0 1 9.78 19.82V20A2 2 0 0 0 11.78 22H12.22A2 2 0 0 0 14.22 20V19.82A2 2 0 0 1 15.22 18.09L15.65 17.84A2 2 0 0 1 17.65 17.84L17.8 17.92A2 2 0 0 0 20.53 17.19L20.75 16.8A2 2 0 0 0 20.02 14.07L19.87 13.99A2 2 0 0 1 18.87 12.25V11.75A2 2 0 0 1 19.87 10.01L20.02 9.92A2 2 0 0 0 20.75 7.19L20.53 6.81A2 2 0 0 0 17.8 6.08L17.65 6.16A2 2 0 0 1 15.65 6.16L15.22 5.91A2 2 0 0 1 14.22 4.18V4A2 2 0 0 0 12.22 2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M15 12C15 13.6569 13.6569 15 12 15C10.3431 15 9 13.6569 9 12C9 10.3431 10.3431 9 12 9C13.6569 9 15 10.3431 15 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-stop" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M5 8C5 6.343 6.343 5 8 5H16C17.657 5 19 6.343 19 8V16C19 17.657 17.657 19 16 19H8C6.343 19 5 17.657 5 16V8Z" fill="currentColor"></path><path d="M5 8C5 6.343 6.343 5 8 5H16C17.657 5 19 6.343 19 8V16C19 17.657 17.657 19 16 19H8C6.343 19 5 17.657 5 16V8Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-send" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M21 3L2 10L10 13.5L13.5 21L21 3Z" fill="currentColor"></path><path d="M21 3L2 10L10 13.5L13.5 21L21 3Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 13.5L21 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-thinking" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M12 2.5C8.41 2.5 5.5 5.41 5.5 9C5.5 11.3 6.7 13.3 8.5 14.5V16.5C8.5 17.05 8.95 17.5 9.5 17.5H14.5C15.05 17.5 15.5 17.05 15.5 16.5V14.5C17.3 13.3 18.5 11.3 18.5 9C18.5 5.41 15.59 2.5 12 2.5Z" fill="currentColor"></path><path d="M12 2.5C8.41 2.5 5.5 5.41 5.5 9C5.5 11.3 6.7 13.3 8.5 14.5V16.5C8.5 17.05 8.95 17.5 9.5 17.5H14.5C15.05 17.5 15.5 17.05 15.5 16.5V14.5C17.3 13.3 18.5 11.3 18.5 9C18.5 5.41 15.59 2.5 12 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M9.5 20.5H14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-chevron" viewBox="0 0 24 24" fill="none"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-trash" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M5 6L6 19C6.08 20.1 7 21 8.1 21H15.9C17 21 17.92 20.1 18 19L19 6H5Z" fill="currentColor"></path><path d="M5 6L6 19C6.08 20.1 7 21 8.1 21H15.9C17 21 17.92 20.1 18 19L19 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M3 6H21" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M9 6V4.5C9 3.672 9.672 3 10.5 3H13.5C14.328 3 15 3.672 15 4.5V6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 10.5V16.5M14 10.5V16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-warning" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M10.24 3.99L2.4 17.5C1.62 18.83 2.58 20.5 4.12 20.5H19.88C21.42 20.5 22.38 18.83 21.6 17.5L13.76 3.99C12.98 2.66 11.02 2.66 10.24 3.99Z" fill="currentColor"></path><path d="M10.24 3.99L2.4 17.5C1.62 18.83 2.58 20.5 4.12 20.5H19.88C21.42 20.5 22.38 18.83 21.6 17.5L13.76 3.99C12.98 2.66 11.02 2.66 10.24 3.99Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 9V13M12 16.5H12.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol><symbol id="i-error" viewBox="0 0 24 24" fill="none"><path opacity="0.12" d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" fill="currentColor"></path><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M15 9L9 15M9 9L15 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></symbol></svg>
 <header class="st-header">
-  <span class="st-header__brand">GLM-5.3-Flash</span><span class="st-header__host" id="host">PS5</span>
+  <span class="st-header__brand">Qwen4-35B-A3B</span><span class="st-header__host" id="host">PS5</span>
   <nav class="st-tabs" role="tablist" aria-label="Views">
     <button class="st-tab" role="tab" data-tab="chat" aria-selected="true"><svg class="st-icon st-icon--sm"><use href="#i-chat"/></svg>Chat</button>
     <button class="st-tab" role="tab" data-tab="monitor" aria-selected="false"><svg class="st-icon st-icon--sm"><use href="#i-activity"/></svg>Monitor</button>
     <button class="st-tab" role="tab" data-tab="about" aria-selected="false"><svg class="st-icon st-icon--sm"><use href="#i-info"/></svg>About</button>
   </nav>
   <span class="st-header__spacer"></span>
+  <select id="hdr-model" class="st-model-sel" aria-label="Switch model" title="Switch active PS5 model or mode" hidden></select>
   <span class="st-pill" id="pill" data-state="idle" role="status" aria-live="polite"><span class="st-pill__dot"></span><span id="pill-text">Connecting&hellip;</span></span>
   <button class="st-btn st-btn--icon" id="theme-btn" title="Light / dark" aria-label="Switch between light and dark"><svg class="st-icon"><use id="theme-icon" href="#i-moon"/></svg></button>
 </header>
@@ -574,7 +584,7 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
     <div class="chat" id="chat">
       <div class="chat-empty" id="chat-empty">
         <div class="chat-empty__title">Ask anything</div>
-        <div class="chat-empty__sub">GLM-5.3-Flash (321B, 18B active) with 2-3-bit EXL3 experts streamed from the SSD, running on a PlayStation 5 (Zen 2 + RDNA 2, 16 GB). It always thinks first. This chat is kept in your browser.</div>
+        <div class="chat-empty__sub" id="chat-empty-sub">Qwen4-35B-A3B running locally on PlayStation 5 (Zen 2 + RDNA 2, 16 GB GDDR6) with EXL3 quantization, MTP speculative decoding, 1M context, 4-agent continuous batching, GPU vision, live artifacts, and web search. This chat stays in your browser.</div>
       </div>
     </div>
   </div>
@@ -583,14 +593,14 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
       <div class="attachments" id="attachments" hidden></div>
       <textarea id="input" rows="2" placeholder="Ask anything&hellip;" aria-label="Message"></textarea>
       <div class="st-composer__bar">
-        <button type="button" class="st-btn st-btn--icon" id="attach-btn" title="Attach text, code, images, video or PDF (or drop them here)" aria-label="Attach a file"><svg class="st-icon"><use href="#i-attach"/></svg></button>
-        <input type="file" id="file" multiple hidden>
+        <button type="button" class="st-btn st-btn--icon" id="attach-btn" title="Attach text, code, or image files (or drop them here)" aria-label="Attach a file"><svg class="st-icon"><use href="#i-attach"/></svg></button>
+        <input type="file" id="file" accept="image/*,video/*,.txt,.md,.py,.js,.ts,.tsx,.jsx,.json,.jsonl,.csv,.yaml,.yml,.toml,.xml,.html,.css,.c,.cpp,.h,.hpp,.rs,.go,.java,.sql,.sh,.ps1,.diff,.patch,.glsl,.comp,.cmake,.log,.tex,.svg" multiple hidden>
         <button type="button" class="st-btn st-btn--icon" id="new-btn" title="New chat" aria-label="New chat"><svg class="st-icon"><use href="#i-new-chat"/></svg></button>
         <button type="button" class="st-btn st-btn--icon" id="export-btn" title="Save this chat as Markdown" aria-label="Save this chat"><svg class="st-icon"><use href="#i-download"/></svg></button>
         <button type="button" class="st-btn st-btn--icon" id="sampling-btn" title="Sampling and thinking" aria-label="Sampling and thinking"><svg class="st-icon"><use href="#i-settings"/></svg></button>
         <label class="tools-toggle" title="Tools: the model can create and edit artifacts (live preview) and, on this dashboard, search and read the web. Off: requests are unchanged (no tool definitions in the prompt)."><input type="checkbox" id="tools-on"> Tools</label>
-        <div class="c-think" id="c-think" role="radiogroup" aria-label="Thinking effort" title="Thinking effort, applies to the next message. Low: up to 1,024 thinking tokens; High: up to 4,096; Max: up to the output limit minus 8,192 tokens kept for the answer.">
-          <span>Think</span><button type="button" role="radio" data-v="low">Low</button><button type="button" role="radio" data-v="high">High</button><button type="button" role="radio" data-v="max">Max</button></div>
+        <div class="c-think" id="c-think" role="radiogroup" aria-label="Thinking effort" title="Qwen4 native reasoning effort (applies to the next message). Off: skip thinking (&lt;think&gt;&lt;/think&gt;); Low / High / XHigh: native reasoning levels.">
+          <span>Think</span><button type="button" role="radio" data-v="off">Off</button><button type="button" role="radio" data-v="low">Low</button><button type="button" role="radio" data-v="high">High</button><button type="button" role="radio" data-v="xhigh">XHigh</button></div>
         <button type="button" class="st-btn st-btn--secondary arts-btn" id="arts-btn" hidden title="Show the artifacts panel">Artifacts</button>
         <span class="spacer"></span>
         <span class="composer-hint" id="composer-hint"></span>
@@ -637,7 +647,25 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
       <div class="st-progress" id="state-progress"><div class="st-progress__bar" id="state-bar" style="width:0%"></div></div>
     </div>
 
+    <div class="st-card ctrl-card" id="ctrl-card" hidden>
+      <div class="ctrl-head">
+        <div><span class="card-title">Engine &amp; model control</span> <span class="muted small" id="ctrl-sub">Switch models or modes directly on the PS5</span></div>
+        <div class="ctrl-actions">
+          <button type="button" class="st-btn st-btn--secondary" id="restart-btn" style="height:32px;padding:0 12px;font-size:var(--st-fs-xs)">Restart engine</button>
+        </div>
+      </div>
+      <div class="model-grid" id="model-grid"></div>
+    </div>
+
     <div class="metrics" id="metrics"></div>
+
+    <div class="st-card batch-card" id="batch-card" hidden>
+      <div class="ctrl-head">
+        <span class="card-title">Multi-agent batch slots (M6)</span>
+        <span class="muted small" id="batch-sub"></span>
+      </div>
+      <div class="batch-grid" id="batch-grid"></div>
+    </div>
 
     <div class="st-card chart-card">
       <div class="req-head"><span class="card-title">Last 50 requests</span>
@@ -662,7 +690,7 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
         </div>
         <div class="bar-row"><span>Unified memory</span><span class="muted" id="ram-text">&ndash;</span></div>
         <div class="st-progress" id="ram-progress"><div class="st-progress__bar" id="ram-bar" style="width:0%"></div></div>
-        <div class="bar-row"><span>Expert pool (since start)</span><span class="muted" id="kv-text">&ndash;</span></div>
+        <div class="bar-row"><span>MTP draft acceptance</span><span class="muted" id="kv-text">&ndash;</span></div>
         <div class="st-progress" data-tone="info"><div class="st-progress__bar" id="kv-bar" style="width:0%"></div></div>
         <div class="bar-row"><span>APU temperature</span><span class="muted" id="temp-text">&ndash;</span></div>
         <div class="st-progress" data-tone="warn"><div class="st-progress__bar" id="temp-bar" style="width:0%"></div></div>
@@ -676,8 +704,7 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
               <th class="num" title="Time from sending the request to the first token: queue, prompt reading and network">Wait</th>
               <th class="num" title="New (not reused) prompt tokens divided by the wait">Prefill t/s</th>
               <th class="num" title="Output tokens per second after the first token, from the server's own token count">Decode t/s</th>
-              <th class="num" title="Expert lookups served from the pinned pool (the rest are read from the SSD)">Hits</th>
-              <th class="num" title="MTP draft tokens the batched verify accepted">Drafts</th>
+              <th class="num" title="MTP speculative draft tokens accepted by batched verify">MTP</th>
               <th class="num">Duration</th></tr></thead>
             <tbody id="req-body"><tr><td colspan="12" class="muted">No requests yet</td></tr></tbody>
           </table>
@@ -694,7 +721,7 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
     <div class="st-card"><span class="card-title">Model and engine</span><dl class="facts" id="facts-engine"></dl></div>
     <div class="st-card"><span class="card-title">This machine</span><dl class="facts" id="facts-hw"></dl></div>
     <div class="st-card"><span class="card-title">Connect your tools</span>
-      <p class="muted">Any OpenAI- or Anthropic-compatible client works with these addresses. The API key can be anything; the server does not check it.</p>
+      <p class="muted">Any OpenAI-compatible client works with these addresses. The API key can be anything; the server does not check it.</p>
       <dl class="facts" id="facts-api"></dl></div>
     <p class="muted small">Design adapted from <a href="https://github.com/niko1221/strata">Strata</a> (MIT). Outfit font under the SIL Open Font License. <a href="/licenses">Licenses</a></p>
   </div>
@@ -705,23 +732,28 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
   <div class="st-drawer__head"><span class="card-title">Sampling</span>
     <button class="st-btn st-btn--icon" id="drawer-close" aria-label="Close"><svg class="st-icon"><use href="#i-chevron"/></svg></button></div>
   <div class="st-drawer__body">
-    <p class="muted small" style="margin:0">Thinking effort is the Low / High / Max switch next to the message box. Changes here are saved as you make them.</p>
+    <p class="muted small" style="margin:0">Thinking effort is the Off / Low / High / XHigh switch next to the message box. Changes here are saved as you make them.</p>
     <div class="st-field">
       <label class="st-label" for="s-temp">Temperature <output id="o-temp"></output></label>
       <input class="st-slider" type="range" id="s-temp" min="0" max="1.5" step="0.05">
-      <span class="muted small">0 = always the most likely word (exact, repeatable)</span>
+      <span class="muted small">0 = greedy (exact, repeatable, full GPU-argmax MTP ~99 tok/s)</span>
     </div>
     <div class="st-field">
       <label class="st-label" for="s-topp">Top-p <output id="o-topp"></output></label>
       <input class="st-slider" type="range" id="s-topp" min="0.05" max="1" step="0.05">
     </div>
     <div class="st-field">
+      <label class="st-label" for="s-topk">Top-k <output id="o-topk"></output></label>
+      <input class="st-slider" type="range" id="s-topk" min="0" max="100" step="1">
+      <span class="muted small">0 = disabled (Qwen4 card default: 20)</span>
+    </div>
+    <div class="st-field">
       <label class="st-label" for="s-minp">Min-p <output id="o-minp"></output></label>
       <input class="st-slider" type="range" id="s-minp" min="0" max="0.3" step="0.01">
     </div>
     <div class="st-field">
-      <label class="st-label" for="s-max">Max tokens <output>empty = 131,072 (or the context left)</output></label>
-      <input class="st-input" id="s-max" type="number" min="1" step="1" placeholder="131,072">
+      <label class="st-label" for="s-max">Max tokens <output>empty = 16,384 (or the context left)</output></label>
+      <input class="st-input" id="s-max" type="number" min="1" step="1" placeholder="16,384">
     </div>
     <div class="st-field">
       <label class="st-label" for="s-seed">Seed <output>empty = random</output></label>
@@ -729,7 +761,7 @@ main{flex:1;min-height:0;display:flex}.view{flex:1;min-height:0;display:flex;fle
     </div>
     <div class="toggle-row"><span>Show thinking<br><span class="muted small">expanded while it streams</span></span>
       <button class="st-toggle" id="s-show" role="switch" aria-checked="true" aria-label="Show thinking"></button></div>
-    <p class="muted small" style="margin:0">Defaults are the GLM-5.3-Flash pack's sampling card: temperature 1.0, top-p 0.95 (greedy is not recommended for this model). These settings apply to this chat only.</p>
+    <p class="muted small" style="margin:0">Defaults match Qwen4-35B-A3B's sampling card: temperature 1.0, top-p 0.95, top-k 20. Set temperature to 0 for fastest greedy MTP (~99 tok/s). These settings apply to this chat only.</p>
     <div class="drawer-actions">
       <button class="st-btn st-btn--secondary" id="s-reset" type="button">Reset</button>
       <button class="st-btn st-btn--primary" id="s-apply" type="button">Done</button>
@@ -748,8 +780,8 @@ const kfmt = (n) => (n == null ? "–" : n >= 1000 ? `${fmt(n / 1000, n >= 10000
 const gib = (b, d = 1) => (b == null ? "–" : fmt(b / 1073741824, d));
 const icon = (name, cls = "st-icon") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const store = {
-  get(k, d) { try { const v = localStorage.getItem("ps5dash." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem("ps5dash." + k, JSON.stringify(v)); } catch (e) { /* private mode: in memory only */ } },
+  get(k, d) { try { const v = localStorage.getItem("q4dash." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("q4dash." + k, JSON.stringify(v)); } catch (e) { /* private mode: in memory only */ } },
 };
 
 // ---------------------------------------------------------------- theme + tabs
@@ -767,17 +799,16 @@ function showTab(name) {
 for (const b of document.querySelectorAll(".st-tab")) b.onclick = () => showTab(b.dataset.tab);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
-// ---------------------------------------------------------------- the cards (the MTP card hides while drafts are off)
+// ---------------------------------------------------------------- the cards (tailored for 100% GPU-resident Qwen4 + MTP)
 const METRICS = [
   {key: "speed", label: "Speed", icon: "gauge"},
-  {key: "hit", label: "Expert hits", icon: "gpu"},
+  {key: "accept", label: "MTP accept", icon: "bolt"},
+  {key: "hit", label: "Weight residency", icon: "gpu"},
   {key: "mem", label: "Unified memory", icon: "layers"},
+  {key: "cache", label: "Prompt cache", icon: "memory", tone: "info"},
   {key: "temp", label: "APU temp", icon: "thermometer", tone: "warn"},
   {key: "power", label: "Power (est.)", icon: "bolt", tone: "warn"},
-  {key: "accept", label: "Draft accepted", icon: "bolt"},
-  {key: "cache", label: "Prompt cache", icon: "memory", tone: "info"},
   {key: "cpu", label: "CPU", icon: "cpu"},
-  {key: "disk", label: "Expert stream", icon: "disk", tone: "info"},
 ];
 $("metrics").innerHTML = METRICS.map((m) => `
   <div class="st-card metric-card"><div class="st-metric">
@@ -816,6 +847,79 @@ function facts(el, rows) {
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (b) copyText(b.dataset.copy, b); });
 
+// ---------------------------------------------------------------- model switch control
+let switchingTo = null;
+let switchTimer = null;
+function endSwitch(errTitle, errMsg) {
+  if (switchTimer) { clearInterval(switchTimer); switchTimer = null; }
+  switchingTo = null;
+  if (errTitle) toast("error", errTitle, errMsg || "", 6000);
+  if (window.__stats) render(window.__stats);
+  else {
+    const sel = $("hdr-model"); if (sel) sel.disabled = false;
+    if ($("restart-btn")) $("restart-btn").disabled = false;
+    for (const b of document.querySelectorAll(".model-btn")) b.disabled = false;
+  }
+}
+async function switchModel(target) {
+  if (switchingTo) return;
+  const curActive = ((window.__stats || {}).engine || {}).active_target || "";
+  if (target !== "restart" && target === curActive) return;
+  const live = ((window.__stats || {}).live || {});
+  if (live.state === "reading" || live.state === "generating" || live.queued > 0) {
+    const act = target === "restart" ? "Restart the engine" : `Switch to ${target}`;
+    if (!confirm(`${act} now? A request is currently active (${live.state}) and will be interrupted.`)) {
+      const sel = $("hdr-model"); if (sel && curActive) sel.value = curActive;
+      return;
+    }
+  }
+  switchingTo = target;
+  const sel = $("hdr-model"); if (sel) sel.disabled = true;
+  if ($("restart-btn")) $("restart-btn").disabled = true;
+  for (const b of document.querySelectorAll(".model-btn")) b.disabled = true;
+  toast("info", target === "restart" ? "Restarting engine…" : `Switching to ${target}…`, "Draining VRAM and reloading on PS5 (~15–35 s).", 15000);
+  setPill("queued", `Switching → ${target}…`);
+  try {
+    const r = await fetch("/api/switch", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({target})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) {
+      endSwitch("Switch failed", j.error || `HTTP ${r.status}`);
+      return;
+    }
+    const start = Date.now();
+    if (switchTimer) clearInterval(switchTimer);
+    switchTimer = setInterval(async () => {
+      if (Date.now() - start > 120000) {
+        endSwitch();
+        toast("warn", "Switch taking longer than expected", "Check Monitor or switch.log on the PS5.", 6000);
+        return;
+      }
+      try {
+        const sr = await fetch("/api/stats", {cache: "no-store"});
+        if (!sr.ok) return;
+        const sd = await sr.json();
+        const upOk = !!(sd.upstream && sd.upstream.ok);
+        const active = (sd.engine && sd.engine.active_target) || "";
+        const elapsed = Date.now() - start;
+        const ready = upOk && elapsed > 3000 && (target === "restart" ? elapsed > 5000 : active === target);
+        if (ready) {
+          clearInterval(switchTimer); switchTimer = null; switchingTo = null;
+          toast("success", "Engine ready", `Now running ${active || target}`, 4000);
+          render(sd);
+        }
+      } catch (e) { /* dashboard restarting; keep polling */ }
+    }, 1500);
+  } catch (e) {
+    endSwitch("Switch request failed", e.message || String(e));
+  }
+}
+$("hdr-model").onchange = () => {
+  const v = $("hdr-model").value;
+  const curActive = ((window.__stats || {}).engine || {}).active_target || "";
+  if (v && v !== curActive) switchModel(v);
+};
+$("restart-btn").onclick = () => switchModel("restart");
+
 // ---------------------------------------------------------------- render
 function render(d) {
   window.__stats = d;
@@ -823,9 +927,46 @@ function render(d) {
   const reqs = d.requests || [], last = reqs.find((r) => r.status === 200 && !r.aborted);
   if (st.host) $("host").textContent = st.host.toUpperCase();
   if (up.model) modelId = up.model;
+  if (up.vision != null) {
+    visionOK = !!Number(up.vision);
+    const ab = $("attach-btn");
+    if (ab) ab.title = visionOK ? "Attach text, code, images, or video (or drop them here)" : "Attach text or code files (or drop them here)";
+  }
+
+  // model switcher (header + monitor control card)
+  const models = Array.isArray(d.models) ? d.models : [];
+  const eng = d.engine || {};
+  const activeTarget = eng.active_target || "";
+  if (models.length) {
+    const sel = $("hdr-model");
+    if (sel) {
+      sel.hidden = false;
+      const sig = models.map((m) => `${m.id}:${m.available ? 1 : 0}`).join("|") + "|" + activeTarget;
+      if (sel._sig !== sig) {
+        sel._sig = sig;
+        sel.innerHTML = models.map((m) => `<option value="${esc(m.id)}"${m.id === activeTarget ? " selected" : ""}${m.available ? "" : " disabled"}>${esc(m.label)}${m.available ? "" : " (missing)"}</option>`).join("");
+      }
+      sel.disabled = !!switchingTo;
+    }
+    const card = $("ctrl-card"), grid = $("model-grid");
+    if (card && grid) {
+      card.hidden = false;
+      $("restart-btn").disabled = !!switchingTo;
+      $("ctrl-sub").textContent = switchingTo ? `Switching to ${switchingTo}…` : (activeTarget ? `Active: ${activeTarget}` : "Switch models or modes directly on the PS5");
+      grid.innerHTML = models.map((m) => `<button type="button" class="model-btn" data-target="${esc(m.id)}" data-active="${m.id === activeTarget}" ${(!m.available || switchingTo) ? "disabled" : ""}>
+        <span class="model-btn__name">${esc(m.label)}</span>
+        <span class="model-btn__badge">${esc(m.badge)}</span>
+        <span class="model-btn__desc">${esc(m.desc)}</span>
+      </button>`).join("");
+      for (const b of grid.querySelectorAll(".model-btn")) {
+        b.onclick = () => { if (b.dataset.target !== activeTarget) switchModel(b.dataset.target); };
+      }
+    }
+  }
 
   // header pill
-  if (!up.ok) setPill("error", "Model offline");
+  if (switchingTo) setPill("queued", `Switching → ${switchingTo}…`);
+  else if (!up.ok) setPill("error", "Model offline");
   else if (L.queued > 0) setPill("queued", `${L.queued} queued`);
   else if (L.state === "reading") setPill("reading", `Reading prompt · ${fmt(L.elapsed)}s`);
   else if (L.state === "generating") setPill("generating", `Generating · ${L.tok_s == null ? "…" : fmt(L.tok_s, 1) + " tok/s"}`);
@@ -847,7 +988,8 @@ function render(d) {
     if (L.max_tokens) pct = Math.min(100, (100 * L.generated) / L.max_tokens); else busy = true;
   } else if (last) {
     detail = `last: ${fmt(last.completion)} tokens${last.gen_tps ? ` at ${fmt(last.gen_tps, 1)} tok/s` : ""}` +
-      `${last.gpu_ms != null ? ` · GPU ${fmt(last.gpu_ms, 1)} ms, expert wait ${fmt(last.io_ms, 1)} ms per token` : ""}`;
+      `${last.gpu_ms != null ? ` · GPU ${fmt(last.gpu_ms, 1)} ms/tok` : ""}` +
+      `${last.spec_acc != null ? ` · MTP ${fmt(100 * last.spec_acc, 1)}%` : ""}`;
   }
   $("state-label").textContent = label;
   $("state-detail").textContent = detail;
@@ -859,17 +1001,26 @@ function render(d) {
   setMetric("speed", genNow ? (L.tok_s == null ? null : fmt(L.tok_s, 1)) : last && last.gen_tps != null ? fmt(last.gen_tps, 1) : null, "t/s",
             genNow ? "Decode now" : last ? "Decode last request" : "Decode");
   setMetric("prefill", last && last.prefill_tps != null ? fmt(last.prefill_tps) : null, "t/s", last ? "Prefill last request" : "Prefill");
-  const pr = d.per_request || {}, eng = d.engine || {};
+  const pr = d.per_request || {};
   spark("sp-speed", (pr.gen_tps || []).slice(-30));
   spark("sp-prefill", (pr.prefill_tps || []).slice(-30));
-  setMetric("hit", last && last.hit != null ? fmt(100 * last.hit, 1) : null, "%",
-            last && last.reads_per_tok != null ? `${fmt(last.reads_per_tok, 1)} SSD reads/token` : "of expert lookups in the pool");
+  const resGib = up.resident_gib || eng.resident_gib;
+  const isHybrid = (eng.mode || up.mode) === "hybrid";
+  const batch = eng.batch || up.batch || null;
+  const l2Hits = batch && batch.l2_hits != null ? batch.l2_hits : 0;
+  if (isHybrid) {
+    const hp = eng.pool_hit_pct;
+    setMetric("hit", hp != null ? fmt(hp, 1) : (resGib ? fmt(+resGib, 2) : "Hybrid"), hp != null ? "%" : (resGib ? "GiB" : ""),
+              `Hybrid 3.17bpw · ${resGib ? fmt(+resGib, 2) + " GiB res" : "L1+L2"} · L2 lowmem hits: ${fmt(l2Hits)}`);
+  } else {
+    setMetric("hit", resGib ? fmt(+resGib, 2) : "100", resGib ? "GiB" : "%",
+              "100% GDDR6 resident · 0 SSD misses");
+  }
   spark("sp-hit", (pr.hit_pct || []).slice(-30), 100);
   setMetric("mem", hw.mem_used == null ? null : gib(hw.mem_used), hw.mem_total ? `/ ${gib(hw.mem_total, 1)} GB` : "GB",
-            hw.ram_total ? `RAM ${gib(hw.ram_used, 1)}/${gib(hw.ram_total, 1)} (pool ${gib(hw.hugetlb, 1)}) · VRAM carve ${gib(hw.carve_used, 2)}/${gib(hw.carve_total, 2)} · lowmem tier ${gib(hw.lowmem_tier, 2)} + swap ${gib(hw.lowmem_swap, 2)}`
-                         : (hw.hugetlb ? `${gib(hw.hugetlb)} GB pinned expert pool` : "CPU and GPU share it"));
+            hw.ram_total ? `RAM ${gib(hw.ram_used, 1)}/${gib(hw.ram_total, 1)} · VRAM carve ${gib(hw.carve_used, 2)}/${gib(hw.carve_total, 2)}` : "CPU and GPU share it");
   spark("sp-mem", h.mem_used, hw.mem_total);
-  setMetric("temp", hw.soc_temp == null ? null : fmt(hw.soc_temp), "°C", hw.nvme_temp != null ? `CPU + GPU die · SSD ${fmt(hw.nvme_temp)} °C` : "CPU + GPU die");
+  setMetric("temp", hw.soc_temp == null ? null : fmt(hw.soc_temp), "°C", hw.nvme_temp != null ? `Oberon die · SSD ${fmt(hw.nvme_temp)} °C` : "Oberon die");
   spark("sp-temp", h.soc_temp, 100);
   {
     const pw = hw.power_w, tps = genNow ? L.tok_s : null;
@@ -877,22 +1028,33 @@ function render(d) {
               `estimate · GPU ${fmt(100 * (hw.gpu_frac || 0))}%` + (tps ? ` · ${fmt(pw / tps, 1)} J/token` : ""));
     spark("sp-power", h.power, 220);
   }
-  { const card = $("mv-accept") && $("mv-accept").closest(".metric-card"); if (card) card.hidden = !eng.spec; }
-  setMetric("accept", last && last.spec_acc != null ? fmt(100 * last.spec_acc) : null, "%",
-            eng.spec ? `MTP drafts · gate ${fmt(eng.spec_gate, 2)}` : "speculative decoding off");
+  const mtpOn = !!(eng.spec || up.mtp);
+  const mtpD = eng.spec || up.mtp || 0;
+  { const card = $("mv-accept") && $("mv-accept").closest(".metric-card"); if (card) card.hidden = !mtpOn; }
+  setMetric("accept", last && last.spec_acc != null ? fmt(100 * last.spec_acc, 1) : null, "%",
+            mtpOn ? `MTP D=${mtpD} · lossless verify` : "speculative decoding off");
   spark("sp-accept", (pr.accept_pct || []).slice(-30), 100);
   setMetric("cache", last && last.prompt ? fmt((100 * (last.cached || 0)) / last.prompt) : null, "%",
-            last && last.prompt ? `${kfmt(last.cached || 0)} of ${kfmt(last.prompt)} tokens reused` : "");
+            last && last.prompt ? `${kfmt(last.cached || 0)} of ${kfmt(last.prompt)} tokens reused` : "prefix KV reuse");
   spark("sp-cache", (pr.reuse_pct || []).slice(-30), 100);
   setMetric("cpu", hw.cpu == null ? null : fmt(hw.cpu), "%", [st.cpu_count ? `${st.cpu_count} cores` : "", hw.load != null ? `load ${fmt(hw.load, 2)}` : ""].filter(Boolean).join(" · "));
   spark("sp-cpu", h.cpu, 100);
-  if (hw.disk_read_mb == null) setMetric("disk", null, "", "");
-  else {
-    const big = hw.disk_read_mb >= 1000;
-    setMetric("disk", big ? fmt(hw.disk_read_mb / 1000, 2) : fmt(hw.disk_read_mb, hw.disk_read_mb < 10 ? 1 : 0), big ? "GB/s" : "MB/s",
-              last && last.io_ms != null ? `expert wait ${fmt(last.io_ms, 1)} ms/token` : "NVMe read (experts)");
-  }
-  spark("sp-disk", h.disk_read);
+
+  // multi-agent batch slots (M6)
+  const bcard = $("batch-card"), bgrid = $("batch-grid");
+  if (bcard && bgrid && batch && Array.isArray(batch.slots) && batch.slots.length > 1) {
+    bcard.hidden = false;
+    const sctx = batch.slot_ctx || eng.slot_ctx || up.slot_ctx || 0;
+    $("batch-sub").textContent = `${batch.active || 0} / ${batch.max_batch || batch.slots.length} active · ${kfmt(sctx)} tokens/slot${isHybrid ? ` · L2 lowmem hits ${fmt(l2Hits)}` : ""}`;
+    bgrid.innerHTML = batch.slots.map((sl) => {
+      const pctS = sctx ? Math.min(100, (100 * (sl.pos || 0)) / sctx) : 0;
+      return `<div class="batch-slot" data-active="${!!sl.active}">
+        <div class="batch-slot__head"><span>Slot ${sl.slot}</span><span class="st-badge ${sl.active ? "st-badge--generating" : ""}">${sl.active ? "Active" : (sl.pos ? "Warm" : "Idle")}</span></div>
+        <div class="st-progress"><div class="st-progress__bar" style="width:${pctS.toFixed(1)}%"></div></div>
+        <div class="batch-slot__meta"><span>${kfmt(sl.pos || 0)} / ${kfmt(sctx)}</span><span>${sl.tps ? fmt(sl.tps, 1) + " t/s" : (sl.reused ? `${kfmt(sl.reused)} reused` : "ready")}</span></div>
+      </div>`;
+    }).join("");
+  } else if (bcard) { bcard.hidden = true; }
 
   // context, memory, cache, temperature
   const ctx = up.ctx || 0;
@@ -906,8 +1068,9 @@ function render(d) {
   const ramPct = hw.mem_total ? (100 * hw.mem_used) / hw.mem_total : 0;
   $("ram-bar").style.width = `${ramPct}%`;
   if (ramPct > 92) $("ram-progress").dataset.tone = "danger"; else delete $("ram-progress").dataset.tone;
-  $("kv-text").textContent = eng.pool_hit_pct == null ? "–" : `${fmt(eng.pool_hit_pct, 1)}% hits${up.slots ? ` · ${fmt(+up.slots)} slots, ${fmt(+up.pool_gib, 1)} GiB` : ""}`;
-  $("kv-bar").style.width = eng.pool_hit_pct == null ? "0%" : `${Math.min(100, eng.pool_hit_pct)}%`;
+  const mtpPct = last && last.spec_acc != null ? 100 * last.spec_acc : eng.mtp_accept_pct;
+  $("kv-text").textContent = mtpPct == null ? (mtpOn ? `MTP D=${mtpD} ready` : "Off") : `${fmt(mtpPct, 1)}% accepted · MTP D=${mtpD}`;
+  $("kv-bar").style.width = mtpPct == null ? "0%" : `${Math.min(100, mtpPct)}%`;
   $("temp-text").textContent = hw.soc_temp == null ? "–" : `${fmt(hw.soc_temp)} °C`;
   $("temp-bar").style.width = hw.soc_temp == null ? "0%" : `${Math.min(100, hw.soc_temp)}%`;
 
@@ -932,9 +1095,9 @@ function render(d) {
         (r.think_hit ? ` <span class="st-badge st-badge--queued">cut</span>` : "") : "–"}</td>
       <td class="num">${fmt(r.prompt)}</td><td class="num">${fmt(r.cached)}</td><td class="num">${fmt(r.completion)}</td>
       <td class="num">${r.ttft == null ? "–" : fmt(r.ttft, 2) + " s"}</td><td class="num">${fmt(r.prefill_tps)}</td>
-      <td class="num">${fmt(r.gen_tps, 1)}</td><td class="num">${r.hit == null ? "–" : fmt(100 * r.hit, 1) + "%"}</td>
-      <td class="num">${r.spec_acc == null ? "–" : fmt(100 * r.spec_acc) + "%"}</td><td class="num">${fmt(r.total, 1)} s</td></tr>`;
-  }).join("") : `<tr><td colspan="13" class="muted">No requests yet</td></tr>`;
+      <td class="num">${fmt(r.gen_tps, 1)}</td>
+      <td class="num">${r.spec_acc == null ? "–" : fmt(100 * r.spec_acc, 1) + "%"}</td><td class="num">${fmt(r.total, 1)} s</td></tr>`;
+  }).join("") : `<tr><td colspan="12" class="muted">No requests yet</td></tr>`;
   if (t.requests && t.since) {
     const since = new Date(t.since).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"});
     $("req-totals").textContent = `Since ${since}: ${fmt(t.requests)} requests · ${fmt(t.read)} prompt tokens read` +
@@ -944,15 +1107,16 @@ function render(d) {
 
   // about
   const base = location.origin;
+  const bitsStr = eng.bits ? `${eng.bits}bpw` : "2.65bpw";
+  const visStr = visionOK ? "Text, code, image & video input (GPU ViT enabled)" : "Text & code input (vision=0)";
   facts($("facts-engine"), [
-    ["Model", "GLM-5.3-Flash · 45 layers (34 KDA linear-attention + 11 sparse MLA), 288 experts + 1 shared per layer (top-8), 4-stream hyper-connections"],
-    ["Experts", eng.pack ? `EXL3 yamz 2.05 (K2 layers 3-28, K3 layers 29-44; ${eng.pack}), streamed from the NVMe into a pinned pool + the CPU-only lowmem tier` : null],
-    ["Dense weights", up.resident_gib ? `EXL3 K4 trunk (dense MLP K3, lm_head K5) · ${fmt(+up.resident_gib, 2)} GiB resident (VRAM carve + GTT)` : null],
-    ["Expert pool", up.slots ? `${fmt(+up.slots)} slots · ${fmt(+up.pool_gib, 2)} GiB on 2 MiB hugepages${eng.pool_hit_pct != null ? ` · ${fmt(eng.pool_hit_pct, 1)}% hits` : ""}` : null],
-    ["Served as", up.model],
-    ["Context", ctx ? `${fmt(ctx)} tokens` : null],
-    ["Speculative decoding", eng.spec == null ? null : eng.spec ? `MTP head, ${eng.spec} draft per verify, confidence gate ${fmt(eng.spec_gate, 2)}${eng.mtp_accept_pct != null ? ` · last request ${fmt(eng.mtp_accept_pct, 1)}% accepted` : ""}` : "Off"],
-    ["Engine", "glm_flash_decode (the Qwen flash engine specialized to GLM) · Vulkan compute on RADV/ACO · one command buffer per token"],
+    ["Model", "Qwen4-35B-A3B · 40 layers (30 Gated DeltaNet + 10 Qwen Sparse Attention), 256 routed experts (top-8) + 1 shared expert, 4-stream Hyper-Connections + Layer 1 PLE n-gram, 248,320 vocab"],
+    ["Weights", `EXL3 ${bitsStr} (${eng.pack || "qwen4_265k4"}) · ${isHybrid ? "Hybrid L1 GDDR6 + L2 /dev/ps5lowmem + NVMe io_uring" : "100% GPU-resident"}${resGib ? ` (${fmt(+resGib, 2)} GiB in GDDR6)` : ""}`],
+    ["Modalities & thinking", `${visStr} · Native reasoning effort: Off / Low / High / XHigh`],
+    ["Served as", up.model || "qwen4-35b-a3b-ps5"],
+    ["Context & batching", `${ctx ? fmt(ctx) : "1,048,576"} max tokens · M6 ${eng.max_batch || up.max_batch || 4}-slot continuous batching (${kfmt(eng.slot_ctx || up.slot_ctx || 60416)} tokens/slot with prefix reuse)`],
+    ["Speculative decoding", mtpOn ? `MTP Layer 40 (D=${mtpD}), lossless verify with GPU expert dedup + 4-slot state ring${mtpPct != null ? ` · last request ${fmt(mtpPct, 1)}% accepted` : ""}` : "Off"],
+    ["Engine", "qwen4_flash_decode · Vulkan compute on RADV/ACO (mesa-ps5lm) · static pre-recorded command buffers · batched nb=4 prefill"],
     ["Dashboard running since", st.started ? st.started.replace("T", " ") : null],
   ]);
   facts($("facts-hw"), [
@@ -964,8 +1128,7 @@ function render(d) {
   ]);
   facts($("facts-api"), [
     ["OpenAI-compatible", `${base}/v1`, true],
-    ["Anthropic-compatible", base, true],
-    ["Model ID", up.model || "glm-5.3-flash-ps5", true],
+    ["Model ID", up.model || "qwen4-35b-a3b-ps5", true],
     ["Stats (JSON)", `${base}/api/stats`, true],
   ]);
 }
@@ -1111,28 +1274,23 @@ function streamText(el, text) {
 }
 
 // ---------------------------------------------------------------- Chat (from Strata, text only)
-// GLM pack sampling card. 2026-11-20: default effort High (Max used to be the default AND unbudgeted: a coding request
-// thought for all 32,768 tokens and never answered). 2026-11-25 (playtest #1): default Low, the Beta feedback found long
-// thinking made the model confidently hallucinate; High / Max stay one click away. A stored effort counts only if it was
-// picked on the new switch.
-const DEFAULTS = {thinking: "low", temperature: 1.0, top_p: 0.95, min_p: 0, max: "", seed: "", show: true};
+// Qwen4-35B-A3B sampling card defaults: temperature 1.0, top-p 0.95, top-k 20, min-p 0; native thinking effort
+// levels are off | low | high | xhigh.
+const DEFAULTS = {thinking: "low", temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, max: "", seed: "", show: true};
 let settings = {...DEFAULTS, ...store.get("sampling", {})};
-if (!settings.thinkingSet) settings.thinking = DEFAULTS.thinking;
-// Output limit when the field is empty: 131,072, sent explicitly. glm_server's own default (32,768, used when a request
-// has none) is a server choice, not the model's: GLM's only cap is the context left (glm_server clamps to it).
-const DEFAULT_MAX = 131072, ANSWER_RESERVE = 8192;   // room kept for the answer after Max thinking
-const thinkBudget = (s) => s.thinking === "low" ? 1024 : s.thinking === "high" ? 4096 :
-  Math.max(1024, (s.max ? +s.max : DEFAULT_MAX) - ANSWER_RESERVE);
+if (!settings.thinkingSet || !["off", "low", "high", "xhigh"].includes(settings.thinking)) settings.thinking = DEFAULTS.thinking;
+// Output limit when the field is empty: 16,384 (clamped to remaining context by qwen4_server).
+const DEFAULT_MAX = 16384;
 let messages = store.get("chat", []);
 let attachments = [];                 // {name, text}
 let busy = null;                      // {controller, msg}
-let modelId = "glm-5.3-flash-ps5";
+let modelId = "qwen4-35b-a3b-ps5";
 
 // ---------------------------------------------------------------- tools (opt-in: off = the request is unchanged)
-// With Tools off nothing is added to the prompt. On, GLM gets the tool definitions the way its chat template takes them
+// With Tools off nothing is added to the prompt. On, Qwen4 gets the tool definitions the way its chat template takes them
 // (native tool calling, no system prompt of ours). Artifacts are edited with exact search/replace, never re-sent whole.
 let toolsOn = store.get("tools", false);
-let webTools = false;                 // this dash runs web_search / web_fetch (glm_dash_rs; glm_dash.py has none)
+let webTools = false;                 // this dash runs web_search / web_fetch (qwen4_dash_rs; qwen4_dash.py has none)
 fetch("/api/tools").then((r) => r.ok ? r.json() : null).then((j) => { webTools = !!(j && (j.tools || []).includes("web_fetch")); }).catch(() => {});
 const MAX_STEPS = 16;
 const fn = (name, description, properties, required) => ({type: "function", function: {name, description,
@@ -1150,10 +1308,12 @@ const ART_TOOLS = [
      {name: S("file name")}, ["name"]),
 ];
 const WEB_TOOLS = [
-  fn("web_search", "Search the web. Returns titles, URLs and snippets.", {query: S("search query")}, ["query"]),
-  fn("web_fetch", "Read a web page as plain text. `grep` returns only the lines containing any of its |-separated words " +
-     "(with line numbers); `offset` continues a long page.",
-     {url: S("http(s) URL"), grep: S("optional: words to find, separated by |"), offset: {type: "integer", description: "optional: character offset"}},
+  fn("web_search", "Search the live web (Brave Search primary, with Wikipedia, Stack Overflow, and GitHub fallbacks). Returns titles, URLs, and snippets.",
+     {query: S("search query"), max_results: {type: "integer", description: "optional: number of results (1-12, default 8)"},
+      source: S("optional: 'web' (default), 'wiki', 'stackoverflow', or 'github'")}, ["query"]),
+  fn("web_fetch", "Read a public web page or JSON endpoint as clean text. Extracts main article content when available. Use `grep` for |-separated keywords or `offset` to paginate.",
+     {url: S("http(s) URL"), grep: S("optional: words to find, separated by |"), offset: {type: "integer", description: "optional: character offset"},
+      max_chars: {type: "integer", description: "optional: max characters to return (500-30000, default 10000)"}},
      ["url"]),
 ];
 let arts = new Map();                 // artifact name -> text; rebuilt by replaying the chat's successful tool calls
@@ -1305,7 +1465,7 @@ const MEDIA = ["image", "video", "pdf"];
 const blobs = (() => {
   let dbp = null;
   const db = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open("ps5dash", 1);
+    const r = indexedDB.open("q4dash", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("media");
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -1457,7 +1617,7 @@ function updateAssistant(el, m, streaming) {
   cut.hidden = streaming || !(m.cut || dropped);
   if (!cut.hidden) {
     const why = m.cut ? `Stopped at the output limit (${fmt(m.cut.limit)} tokens) ${m.text ? "in the middle of the answer" : "while still thinking: nothing was written"}.` +
-      (m.cut.effort === "max" && !m.text ? " Max thinking spends almost all of it." : "") : "Stopped while thinking: nothing was written.";
+      (m.cut.effort === "xhigh" && !m.text ? " XHigh thinking can spend most of the budget." : "") : "Stopped while thinking: nothing was written.";
     cut.innerHTML = `<span>${esc(why)}${dropped ? " Its thinking is not sent back to the model next turn." : ""}</span>` +
       (m.cut && !m.text ? `<button class="msg-act" data-cut-retry="high">Retry with High</button>` : "") + `<button class="msg-act" data-msg-retry>Retry</button>`;
   }
@@ -1519,7 +1679,25 @@ function toolRowHTML(c) {
     case "artifact_view": head = `Read <b>${file}</b>`; body = err ? "" : more(`${fmt(res.split("\n").length)} lines`); break;
     case "artifact_look": head = `Looked at <b>${file}</b>`;
       body = c.image ? `<img class="tool-shot" alt="screenshot the model saw" src="${c.image}">` : ""; break;
-    case "web_search": head = `Searched <b>${esc(a.query || "")}</b>`; body = more("results"); break;
+    case "web_search": {
+      head = `Searched <b>${esc(a.query || "")}</b>${a.source ? ` (${esc(a.source)})` : ""}`;
+      if (!err && !run && res) {
+        const items = [];
+        const lines = res.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const m = lines[i].match(/^(?:\d+\.|- )\s*(.+)$/), u = (lines[i + 1] || "").trim();
+          if (m && /^https?:\/\//.test(u)) {
+            const sn = (lines[i + 2] || "").trim();
+            items.push({t: m[1], u, sn: /^https?:\/\//.test(sn) || /^(?:\d+\.|- )/.test(sn) ? "" : sn});
+          }
+        }
+        if (items.length) {
+          const list = items.map((it) => `<div class="web-res-item"><a href="${esc(it.u)}" target="_blank" rel="noopener noreferrer">${esc(it.t)}</a><span class="web-url">${esc(it.u)}</span>${it.sn ? `<div class="web-snip">${esc(it.sn)}</div>` : ""}</div>`).join("");
+          body = `<details><summary>${items.length} result${items.length === 1 ? "" : "s"}</summary><div class="web-res-list">${list}</div></details>`;
+        } else body = more("results");
+      } else body = more("results");
+      break;
+    }
     case "web_fetch": head = `Read <b>${esc(a.url || "")}</b>${a.grep ? ` · lines with ${esc(a.grep)}` : ""}`; body = more(`${fmt(res.length)} characters`); break;
     default: head = `<b>${esc(c.name)}</b>`; body = more("result");
   }
@@ -1648,8 +1826,7 @@ function apiMessages() {
   const out = [];
   for (const m of messages) {
     if (m.role === "user") {
-      // GLM-5.3-Flash takes text, images, video and documents: images / video need the engine's --vision; a PDF is
-      // its text (+ page images with vision), expanded by glm_server
+      // Qwen4-35B-A3B resident mode takes text & code (vision=0); media parts are only sent if capabilities.input allows them
       const media = (m.files || []).filter((f) => f.image || f.video || f.pdf);
       out.push({role: "user", content: media.length
         ? [{type: "text", text: userText(m)}, ...media.map((f) => f.image ? {type: "image_url", image_url: {url: f.image}}
@@ -1657,9 +1834,8 @@ function apiMessages() {
             : {type: "document", title: f.name, source: {type: "base64", media_type: "application/pdf", data: f.pdf.slice(f.pdf.indexOf(",") + 1)}})]
         : userText(m)});
     } else {
-      // Preserved thinking (Z.ai's recommended mode for GLM-5.3-Flash, clear_thinking false): every past turn goes back
-      // with its reasoning_content, unmodified. glm_server normally splices the engine's own tokens for the last turn
-      // anyway; when it cannot (restart, edited history) the re-rendered history is then still the one GLM expects.
+      // Preserved thinking: every past turn goes back with its reasoning_content so Qwen4's chat template keeps
+      // multi-turn context consistent across cache hits and history edits.
       // Tool steps go back as the model made them (interleaved thinking): assistant + tool_calls, then one tool result each.
       for (const st of m.steps || []) {
         const a = {role: "assistant", content: st.text || "",
@@ -1770,17 +1946,17 @@ async function generate() {
 // one request: streams thinking / text / tool-call deltas into m; returns the finished tool calls
 async function streamStep(m, el, controller, withTools) {
   const body = {model: modelId, messages: apiMessages(), stream: true, stream_options: {include_usage: true}};
-  if (settings.thinking === "none") body.chat_template_kwargs = {enable_thinking: false}; else body.reasoning_effort = settings.thinking;
-  // Max is budgeted too (2026-11-20): it may think up to the output limit minus ANSWER_RESERVE, then glm_server closes the
-  // thinking at the end of a sentence and the answer still fits. Low / High keep glm_server's own budgets (1,024 / 4,096).
-  if (settings.thinking === "max") body.thinking_budget = thinkBudget(settings);
-  // GLM card: temperature 1.0 / top-p 0.95, no top-k (top_k 20 was the Qwen card; glm_server defaults k = 0)
-  if (settings.temperature > 0) Object.assign(body, {temperature: +settings.temperature, top_p: +settings.top_p, min_p: +settings.min_p});
-  else body.temperature = 0;
+  body.reasoning_effort = settings.thinking;
+  if (settings.thinking === "off") body.chat_template_kwargs = {enable_thinking: false};
+  // Qwen4 sampling card: temperature 1.0, top_p 0.95, top_k 20, min_p 0
+  if (settings.temperature > 0) {
+    Object.assign(body, {temperature: +settings.temperature, top_p: +settings.top_p, min_p: +settings.min_p});
+    if (+settings.top_k > 0) body.top_k = +settings.top_k;
+  } else body.temperature = 0;
   if (settings.seed) body.seed = +settings.seed;
   body.max_tokens = settings.max ? +settings.max : DEFAULT_MAX;
   if (withTools) body.tools = webTools ? [...ART_TOOLS, ...WEB_TOOLS] : ART_TOOLS;
-  live.budget = settings.thinking === "none" ? 0 : thinkBudget(settings);
+  live.budget = 0;
 
   const t0 = performance.now();
   let firstAt = null, thinkStart = null, usage = null, frame = 0, finish = null;
@@ -1815,7 +1991,7 @@ async function streamStep(m, el, controller, withTools) {
       while ((nl = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
-        // glm_server's prefill progress: an SSE comment ": prefill <done>/<total>" every 0.5 s while it reads the prompt
+        // qwen4_server's prefill progress: an SSE comment ": prefill <done>/<total>" while it reads the prompt
         const pm = line.match(/^:\s*prefill (\d+)\/(\d+)/);
         if (pm) { phase("read"); live.readDone = +pm[1]; live.readTotal = +pm[2]; if (!frame) frame = requestAnimationFrame(paint); continue; }
         if (!line.startsWith("data:")) continue;
@@ -1923,7 +2099,7 @@ $("export-btn").onclick = () => {
     (m.meta ? `\n\n_${m.meta}_` : "") + "\n").join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([md], {type: "text/markdown"}));
-  a.download = `glm-chat-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.md`;
+  a.download = `qwen4-chat-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.md`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
@@ -1937,7 +2113,7 @@ fetch("/v1/models").then((r) => r.json()).then((j) => {
 }).catch(() => { visionOK = false; });
 const MAX_IMAGE_SIDE = 1568, MAX_IMAGE_FILE = 20 * 1024 * 1024;
 function addImage(f) {
-  if (visionOK === false) { toast("warn", "Images are off", "The engine runs without --vision, so it cannot see images."); return; }
+  if (visionOK !== true) { toast("warn", "Vision unavailable", "The currently active engine does not have vision enabled."); return; }
   if (f.size > MAX_IMAGE_FILE) { toast("warn", "Image too large", `${f.name} is over 20 MB.`); return; }
   const url = URL.createObjectURL(f), img = new Image();
   img.onload = () => {
@@ -1958,8 +2134,7 @@ function isTextFile(f) {
   return f.type.startsWith("text/") || /json|xml|javascript|yaml|toml|x-sh|x-python/.test(f.type) ||
          TEXT_EXT.test(f.name) || /(^|[\\/])(makefile|dockerfile|readme|license)$/i.test(f.name);
 }
-// Video and PDFs go inline (data URLs, as glm_server takes them). Every request carries the whole history, media
-// included, through a console with ~300 MB free: hence the caps (glm_server's own limit is 64 MB per item).
+// Media helpers (disabled in Qwen4 resident text-only mode when visionOK !== true).
 const MAX_VIDEO = 12 << 20, MAX_PDF = 16 << 20, MAX_CHAT_MEDIA = 24 << 20;
 function chatMediaBytes() {
   let n = 0;
@@ -1967,9 +2142,9 @@ function chatMediaBytes() {
   return n;
 }
 function addInline(f, kind, max) {
+  if (visionOK !== true) { toast("warn", "Vision unavailable", `The currently active engine does not have ${kind} input enabled.`); return; }
   if (f.size > max) { toast("warn", "File too large", `${f.name} is over ${max >> 20} MB.`); return; }
   if (chatMediaBytes() + f.size > MAX_CHAT_MEDIA) { toast("warn", "Too much media", `This chat already carries ${(chatMediaBytes() / 1048576).toFixed(0)} MB of media (the limit is ${MAX_CHAT_MEDIA >> 20} MB): start a new chat or rewind.`); return; }
-  if (kind === "video" && visionOK === false) { toast("warn", "Video is off", "The engine runs without --vision, so it cannot see video."); return; }
   const r = new FileReader();
   r.onload = () => { attachments.push({name: f.name, [kind]: String(r.result)}); renderAttachments(); };
   r.readAsDataURL(f);
@@ -1979,8 +2154,8 @@ function addFiles(files) {
     if (f.type.startsWith("image/") && !/svg/.test(f.type)) { addImage(f); continue; }
     if (f.type.startsWith("video/")) { addInline(f, "video", MAX_VIDEO); continue; }
     if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) { addInline(f, "pdf", MAX_PDF); continue; }
-    if (f.type.startsWith("audio/")) { toast("warn", "No audio input", "GLM-5.3-Flash has no audio encoder."); continue; }
-    if (!isTextFile(f)) { toast("warn", "Unsupported file", `${f.name}: attach text, code, images, video or PDF.`); continue; }
+    if (f.type.startsWith("audio/")) { toast("warn", "No audio input", "Audio input is not enabled on this engine."); continue; }
+    if (!isTextFile(f)) { toast("warn", "Unsupported file", `${f.name}: attach text, code, image, or video files.`); continue; }
     if (f.size > MAX_TEXT_FILE) { toast("warn", "File too large", `${f.name} is over 512 KB.`); continue; }
     const r = new FileReader();
     r.onload = () => {
@@ -2037,24 +2212,25 @@ function openDrawer(open) {
   if (open) loadDrawer();
 }
 function loadDrawer(s = settings) {
-  $("s-temp").value = s.temperature; $("s-topp").value = s.top_p; $("s-minp").value = s.min_p;
+  $("s-temp").value = s.temperature; $("s-topp").value = s.top_p; $("s-topk").value = s.top_k ?? DEFAULTS.top_k; $("s-minp").value = s.min_p;
   $("s-max").value = s.max; $("s-seed").value = s.seed;
   $("s-show").setAttribute("aria-checked", String(!!s.show));
   outputs();
 }
 function saveDrawer() {
-  settings = {...settings, temperature: +$("s-temp").value, top_p: +$("s-topp").value, min_p: +$("s-minp").value,
+  settings = {...settings, temperature: +$("s-temp").value, top_p: +$("s-topp").value, top_k: +$("s-topk").value, min_p: +$("s-minp").value,
               max: $("s-max").value.trim(), seed: $("s-seed").value.trim(), show: $("s-show").getAttribute("aria-checked") === "true"};
   store.set("sampling", settings);
 }
 function outputs() {
-  const t = +$("s-temp").value;
+  const t = +$("s-temp").value, k = +$("s-topk").value;
   $("o-temp").textContent = t === 0 ? "0 · greedy" : t.toFixed(2);
   $("o-topp").textContent = (+$("s-topp").value).toFixed(2);
+  $("o-topk").textContent = k === 0 ? "off" : String(k);
   $("o-minp").textContent = (+$("s-minp").value).toFixed(2);
-  for (const id of ["s-topp", "s-minp"]) $(id).disabled = t === 0;
+  for (const id of ["s-topp", "s-topk", "s-minp"]) $(id).disabled = t === 0;
 }
-for (const id of ["s-temp", "s-topp", "s-minp"]) $(id).oninput = () => { outputs(); saveDrawer(); };
+for (const id of ["s-temp", "s-topp", "s-topk", "s-minp"]) $(id).oninput = () => { outputs(); saveDrawer(); };
 for (const id of ["s-max", "s-seed"]) $(id).oninput = saveDrawer;
 $("s-show").onclick = () => { $("s-show").setAttribute("aria-checked", String($("s-show").getAttribute("aria-checked") !== "true")); saveDrawer(); };
 $("s-reset").onclick = () => { loadDrawer(DEFAULTS); saveDrawer(); };
