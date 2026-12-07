@@ -1109,7 +1109,24 @@ function render(d) {
   const base = location.origin;
   const bitsStr = eng.bits ? `${eng.bits}bpw` : "2.65bpw";
   const visStr = visionOK ? "Text, code, image & video input (GPU ViT enabled)" : "Text & code input (vision=0)";
-  facts($("facts-engine"), [
+  const isQfn = activeTarget === "qwen-flash-next" || (up.model || "").includes("flash-next");
+  const isGlm = activeTarget === "glm" || (up.model || "").includes("glm");
+  facts($("facts-engine"), isQfn ? [
+    ["Model", "Qwen3.8-Flash-Next · 125B MoE (6B active), 48 layers (36 GDN + 12 QSA), 512 routed experts (top-10) + 1 shared + PLE n-gram"],
+    ["Weights", `EXL3 3.18bpw (${eng.pack || "experts_exl3.pack"}) · NVMe streaming + /dev/ps5lowmem tier · cache-aware routing + prefetch`],
+    ["Served as", up.model || "qwen3.8-flash-next-ps5"],
+    ["Context", `${ctx ? fmt(ctx) : "262,144"} max tokens · K4V4 elastic KV + persistent NVMe session store`],
+    ["Speculative decoding", `MTP D=${eng.spec || 3} + PLD=4 · route-mtp + batched verify${mtpPct != null ? ` · last request ${fmt(mtpPct, 1)}% accepted` : ""}`],
+    ["Engine", "flash_decode (build14) · Vulkan compute on RADV/ACO · 8k wide prefill"],
+    ["Dashboard running since", st.started ? st.started.replace("T", " ") : null],
+  ] : isGlm ? [
+    ["Model", "GLM-5.3-Flash · 321B MoE (18B active), 45 layers (34 KDA + 11 sparse MLA), 288 routed experts (top-8) + 1 shared"],
+    ["Weights", `EXL3 (${eng.pack || "glm2rl2"}) · NVMe streaming + /dev/ps5lowmem tier · cache-aware routing`],
+    ["Served as", up.model || "glm-5.3-flash-ps5"],
+    ["Context", `${ctx ? fmt(ctx) : "262,144"} max tokens · persistent NVMe session store`],
+    ["Engine", "glm_flash_decode · Vulkan compute on RADV/ACO · one command buffer per token"],
+    ["Dashboard running since", st.started ? st.started.replace("T", " ") : null],
+  ] : [
     ["Model", "Qwen4-35B-A3B · 40 layers (30 Gated DeltaNet + 10 Qwen Sparse Attention), 256 routed experts (top-8) + 1 shared expert, 4-stream Hyper-Connections + Layer 1 PLE n-gram, 248,320 vocab"],
     ["Weights", `EXL3 ${bitsStr} (${eng.pack || "qwen4_265k4"}) · ${isHybrid ? "Hybrid L1 GDDR6 + L2 /dev/ps5lowmem + NVMe io_uring" : "100% GPU-resident"}${resGib ? ` (${fmt(+resGib, 2)} GiB in GDDR6)` : ""}`],
     ["Modalities & thinking", `${visStr} · Native reasoning effort: Off / Low / High / XHigh`],
