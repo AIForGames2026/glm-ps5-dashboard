@@ -84,8 +84,8 @@
     const avg = (k) => last.length ? +(last.reduce((a, r) => a + r[k], 0) / last.length).toFixed(1) : null;
     const iso = (d) => new Date(d).toISOString().slice(0, 19);
     return {now: iso(Date.now()), live: {state: "idle", queued: 0},
-      upstream: {ok: true, demo: true, model: "qwen4-35b-a3b-ps5 (demo)", ctx: 1048576, res_ctx: 254976, slot_ctx: 63488, max_batch: 4, mode: "resident", resident_gib: 11.39, mtp: 3, vision: 1,
-        batch: {active: 0, max_batch: 4, slot_ctx: 63488, l2_hits: 0, slots: [0, 1, 2, 3].map(i => ({slot: i, active: false, pos: 0, prompt: 0, gen: 0, reused: 0, tps: 0}))}},
+      upstream: {ok: true, demo: true, model: "qwen4-35b-a3b-ps5 (demo)", ctx: 1048576, res_ctx: 254976, slot_ctx: 262144, max_batch: 4, mode: "resident", resident_gib: 11.39, mtp: 3, vision: 1,
+        batch: {active: 0, max_batch: 4, slot_ctx: 262144, l2_hits: 0, slots: [0, 1, 2, 3].map(i => ({slot: i, active: false, pos: 0, prompt: 0, gen: 0, reused: 0, tps: 0}))}},
       engine: {}, hw: {},
       history: {soc_temp: wave(60, 56, 62), nvme_temp: wave(60, 40, 45), mem_used: wave(60, 14.0, 14.4), cpu: wave(60, 4, 18), disk_read: wave(60, 0, 2), tok_s: wave(60, 86, 94), power: []},
       static: {host: "demo", cpu_count: 8, listen: location.origin, mtp: 3, started: iso(t0), gpu_name: "AMD Oberon · GFX1013 (RDNA 2) [simulated]", cus: 40, kernel: "demo", ai_mode: true, cpu_name: "Zen 2 [simulated]"},
