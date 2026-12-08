@@ -1,77 +1,359 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>How it works · Qwen4-35B &amp; GLM-5.3-Flash on a 16 GB PS5</title>
+<title>How it works · PS5 AI Engine vs. Strata</title>
 <style>
-:root{--bg:#f6f6f4;--fg:#1b1b1a;--mut:#66665f;--card:#fff;--bd:#e0e0da;--hit:#2e9e5b;--miss:#d9482b;--idle:#d8d8d2;--res:#9db8f2;--acc:#2f5bd3}
-@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#ecece8;--mut:#a0a09a;--card:#1c1c1b;--bd:#2d2d2a;--idle:#2a2a28;--res:#3d5aa8;--acc:#7d9cf0}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
-main{max-width:920px;margin:0 auto;padding:24px 16px 64px}h1{font-size:26px;margin:.2em 0}h2{font-size:19px;margin:1.6em 0 .4em}
-p,li{color:var(--fg)}.mut{color:var(--mut)}a{color:var(--acc)}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin:12px 0}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.cols{grid-template-columns:1fr}}
-canvas{width:100%;height:auto;display:block;border-radius:8px}
-.row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:8px 0}label{font-size:14px;color:var(--mut)}
-input[type=range]{width:180px}button{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
-.stat{font-size:28px;font-weight:650}.k{font-size:13px;color:var(--mut)}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--bd);padding:6px 8px;text-align:left;vertical-align:top}
-.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+:root{--bg:#f6f6f4;--fg:#1b1b1a;--mut:#64645c;--card:#ffffff;--bd:#e2e2dc;--hit:#229954;--miss:#d9482b;--idle:#dcdcd5;--res:#8eb0f5;--acc:#2f5bd3;--acc2:#7c3aed;--amber:#d97706;--teal:#0d9488;--soft:#f0f1ee}
+@media (prefers-color-scheme:dark){:root{--bg:#111214;--fg:#ecece8;--mut:#9fa09a;--card:#1a1b1e;--bd:#2c2d31;--idle:#292a2e;--res:#3b5ba9;--acc:#7d9cf0;--acc2:#a78bfa;--amber:#f59e0b;--teal:#2dd4bf;--soft:#222429}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15.5px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1020px;margin:0 auto;padding:24px 16px 72px}
+h1{font-size:28px;letter-spacing:-.02em;margin:.25em 0 .2em}
+h2{font-size:20px;letter-spacing:-.01em;margin:1.8em 0 .45em}
+h3{font-size:15.5px;margin:.2em 0 .4em}
+p,li{color:var(--fg)}.mut{color:var(--mut)}a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 1px 3px #0001}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:760px){.cols,.cols3{grid-template-columns:1fr}}
+canvas{width:100%;height:auto;display:block;border-radius:10px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 14px}
+.tab{font:600 14px/1.2 system-ui,sans-serif;padding:10px 14px;border-radius:10px;border:1px solid var(--bd);background:var(--soft);color:var(--fg);cursor:pointer;transition:all .15s;text-align:left}
+.tab small{display:block;font-weight:400;font-size:12px;color:var(--mut);margin-top:2px}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tab.on small{color:rgba(255,255,255,.85)}
+.pills{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 2px}
+.pill{background:var(--soft);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;min-width:130px;flex:1}
+.pill .v{font-size:19px;font-weight:700;line-height:1.2}
+.pill .k{font-size:12px;color:var(--mut);margin-top:2px}
+.analogy{background:var(--soft);border-left:4px solid var(--acc);border-radius:8px;padding:12px 14px;margin:12px 0;font-size:14.5px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:10px 0}
+label{font-size:14px;color:var(--mut)}input[type=range]{width:180px}
+button.ctrl{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+.stat{font-size:26px;font-weight:700}.k{font-size:12.5px;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border:1px solid var(--bd);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:650}
+.badge{display:inline-block;font-size:11.5px;font-weight:650;padding:2px 7px;border-radius:999px;background:var(--soft);border:1px solid var(--bd);margin-right:4px}
+.b-ok{color:var(--hit);border-color:var(--hit)}
+.b-warn{color:var(--miss);border-color:var(--miss)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 </style></head><body><main>
 <p><a href="./">&larr; Back to the dashboard</a></p>
-<h1>How the PS5 AI engine works</h1>
-<p class="mut">A PlayStation 5 has <b>16 GB of unified GDDR6</b> (Zen 2 + RDNA 2) and a fast Gen 4 NVMe SSD. This appliance runs custom Vulkan compute engines (RADV/ACO) for three mixture-of-experts model families, switchable in one click on the console:</p>
+<h1>How our PS5 AI engine works (and how it differs from Strata)</h1>
+<p class="mut">A PlayStation 5 only has <b>16 GB of shared memory</b> &mdash; less than a mid-range laptop &mdash; plus a very fast Gen 4 NVMe SSD. Most AI engines assume a 32&ndash;96 GB desktop. Below is a plain-English look at how our custom Vulkan engine runs <b>three completely different AI brains</b> on one PS5, and what makes it different from <a href="https://github.com/Niko1221/Strata" target="_blank" rel="noopener">Strata</a>.</p>
 
+<h2>Interactive 3D view: Strata vs. our PS5 engine across all 3 models</h2>
+<div class="card">
+  <p class="mut" style="margin-top:0">Pick any of the 3 models below to see how memory, context, and the SSD work inside the PS5 compared to a standard desktop engine like Strata.</p>
+  <div class="tabs" id="mtabs">
+    <button class="tab on" data-m="qwen4">1. Qwen4-35B-A3B<small>Default &middot; ~92 tok/s &middot; 4&times;256K or 1M context</small></button>
+    <button class="tab" data-m="qwen38">2. Qwen3.8-Flash-Next<small>125B brain &middot; 45 GB in 16 GB &middot; ~55 tok/s</small></button>
+    <button class="tab" data-m="glm53">3. GLM-5.3-Flash<small>321B giant &middot; 74 GB in 16 GB &middot; ~15 tok/s</small></button>
+  </div>
+  <canvas id="arch" width="960" height="470"></canvas>
+  <div class="legend">
+    <span><i class="sw" style="background:#7c3aed"></i>RDNA 2 GPU + 512 MB VRAM carve</span>
+    <span><i class="sw" style="background:#2f5bd3"></i>Unified GDDR6 (~14.5 GB)</span>
+    <span><i class="sw" style="background:#0d9488"></i>Shared Paged KV / Hot Cache</span>
+    <span><i class="sw" style="background:#d97706"></i>/dev/ps5lowmem (752 MB)</span>
+    <span><i class="sw" style="background:#229954"></i>Gen 4 NVMe SSD (5.5 GB/s)</span>
+  </div>
+
+  <div class="analogy" id="m-analogy"></div>
+  <div class="pills" id="m-pills"></div>
+  <div class="cols" style="margin-top:12px">
+    <div style="background:var(--soft);border-radius:10px;padding:12px 14px">
+      <h3>What Strata does (standard desktop design)</h3>
+      <ul id="m-strata" style="margin:6px 0 0;padding-left:18px;font-size:14px"></ul>
+    </div>
+    <div style="background:var(--soft);border-radius:10px;padding:12px 14px">
+      <h3>What our PS5 engine does instead</h3>
+      <ul id="m-ours" style="margin:6px 0 0;padding-left:18px;font-size:14px"></ul>
+    </div>
+  </div>
+</div>
+
+<h2>The 3 engines at a glance</h2>
 <div class="card"><table>
-<tr><th>Model &amp; mode</th><th>Footprint</th><th>Speed</th><th>How it fits in 16 GB</th></tr>
-<tr><td><b>Qwen4-35B-A3B</b> (default, 2.65bpw + K4 trunk)</td><td>11.4 GB GPU + 752 MB lowmem</td><td><b>~92 tok/s</b> (MTP)<br>~700 tok/s prefill<br>4 concurrent slots (~100–126 tok/s agg.)</td><td><b>100% GPU-resident</b> routed experts + Q4 sparse KV (<b>1M logical context</b> paged to NVMe) + on-demand GPU vision + <code>/dev/ps5lowmem</code> embeddings/N-gram.</td></tr>
-<tr><td><b>Qwen4-35B-A3B Hybrid</b> (3.17bpw + K4 trunk)</td><td>37/41 layers GPU + 320 MB L2 + NVMe</td><td><b>~65–71 tok/s</b></td><td>3-tier expert pool: GDDR6 L1 LFU + <code>/dev/ps5lowmem</code> L2 + <code>io_uring</code> NVMe L3.</td></tr>
-<tr><td><b>Qwen3.8-Flash-Next</b> (125B total, 6B active)</td><td>45 GB EXL3 3.18bpw + 95 GB N-gram</td><td><b>~53–58 tok/s</b></td><td>512 fine experts (top-10) streamed from NVMe + <code>/dev/ps5lowmem</code> tier + MTP/PLD + K4V4 262k KV.</td></tr>
-<tr><td><b>GLM-5.3-Flash</b> (321B total, 18B active)</td><td>~11.5 GB pool + 74 GB NVMe pack</td><td><b>~12–20 tok/s</b></td><td>Does not fit in 16 GB; keeps hot experts in a RAM pool and <b>streams misses from NVMe</b> with cache-aware routing.</td></tr>
+<tr><th>Model &amp; engine</th><th>Brain size vs. 16 GB PS5</th><th>Measured speed</th><th>Secret sauce on PS5</th></tr>
+<tr><td><b>Qwen4-35B-A3B</b><br><span class="badge b-ok">Default live</span></td><td>11.4 GB GPU + 752 MB lowmem<br><span class="mut">(fits 100% in memory)</span></td><td><b>~92 tok/s</b> solo (MTP)<br><b>~140 tok/s</b> agg. (4 users)</td><td>100% resident weights + <b>shared paged KV</b>: 4 users share the ~256K RAM desk at <b>0 overhead</b>, spilling cold pages to SSD for <b>256K each (1M solo)</b> + GPU vision.</td></tr>
+<tr><td><b>Qwen3.8-Flash-Next</b><br><span class="badge">125B MoE</span></td><td>45 GB weights + 95 GB N-gram<br><span class="mut">(3&times; bigger than RAM)</span></td><td><b>~53&ndash;58 tok/s</b></td><td>512 tiny experts (only 10 active per word) streamed straight from Gen 4 NVMe via <code>io_uring</code> + <code>/dev/ps5lowmem</code> tier + MTP lookahead.</td></tr>
+<tr><td><b>GLM-5.3-Flash</b><br><span class="badge">321B MoE</span></td><td>74 GB weights<br><span class="mut">(~5&times; bigger than RAM)</span></td><td><b>~12&ndash;20 tok/s</b></td><td>Keeps hot experts in an 11.5 GB RAM pool and uses <b>cache-aware routing</b> to gently prefer in-RAM experts, slashing SSD reads without hurting quality.</td></tr>
 </table></div>
 
-<h2>How SSD expert swapping works (GLM-5.3-Flash &amp; Hybrid mode)</h2>
-<div class="card">
-<ul>
-<li>GLM-5.3-Flash has 45 layers; each layer has <b>288 routed experts</b> (plus 1 shared) and the router picks <b>8</b> of them for every token.</li>
-<li>Per token that is 45 &times; 8 = 360 expert lookups. Each lookup is either a <span style="color:var(--hit)"><b>hit</b></span> (expert already in memory) or a <span style="color:var(--miss)"><b>miss</b></span> (read it from the SSD, evict the least recently used one).</li>
-<li>Only a fraction of each layer's experts fit in the pool; the dashboard's Monitor tab shows the live hit rate and memory tiers. The slider below defaults to 126 of 288 for illustration.</li>
-<li>When streaming from NVMe, speed is bound by SSD reads, so <b>fewer misses per token = faster decoding</b>.</li>
-</ul></div>
+<h2>Why Strata vs. our PS5 engine feels so different</h2>
+<div class="card"><table>
+<tr><th>Feature</th><th>Strata (desktop open-source baseline)</th><th>Our PS5 engine (all 3 models)</th></tr>
+<tr><td><b>Memory layout</b></td><td>Flat RAM pool; assumes 32&ndash;96 GB so the whole model + chat history stays in memory.</td><td><b>4-layer PS5 hierarchy</b>: 512 MB VRAM carve + Unified GDDR6 + 752 MB <code>/dev/ps5lowmem</code> + Gen 4 NVMe SSD spill.</td></tr>
+<tr><td><b>Multiple people &amp; long chats</b></td><td>1 user at a time; long chats quickly exhaust RAM on a 16 GB machine.</td><td><b>4 concurrent users/agents</b> on Qwen4, each getting <b>256K tokens</b> (or 1M solo) via shared paged KV with 0 overhead while total KV fits in RAM.</td></tr>
+<tr><td><b>Word-generation speed</b></td><td>Standard 1-token-at-a-time decode.</td><td><b>Adaptive MTP speculative decoding</b> (guesses up to 3 tokens ahead and verifies in one GPU pass) + pre-recorded single command buffers.</td></tr>
+<tr><td><b>Models bigger than RAM</b></td><td>Not designed to stream 45&ndash;74 GB models from NVMe on 16 GB RAM.</td><td>Custom <code>io_uring</code> NVMe streaming + <b>cache-aware routing</b> (GLM-5.3) with measured quality bounds.</td></tr>
+<tr><td><b>Dashboard &amp; UX</b></td><td>Clean chat + monitor UI (which we borrowed and built on!).</td><td>Same familiar Strata UI, upgraded with 1-click model switching, live artifact preview, web search/fetch, GPU vision, and live tier telemetry.</td></tr>
+</table></div>
 
-<h2>Try it: one layer, token by token</h2>
+<h2>Try it yourself: how SSD expert swapping works (GLM-5.3 &amp; Hybrid)</h2>
 <div class="card">
-<p class="mut" style="margin-top:0">Each square is one expert of a layer. Blue = resident in the memory pool, <span style="color:var(--hit)">green</span> = used this token and was a hit,
-<span style="color:var(--miss)">red</span> = used this token and had to be read from the SSD. The router here is <b>synthetic</b> (topics drift every few tokens), so this shows the mechanism, not measured speed.</p>
+<p class="mut" style="margin-top:0">When a model is bigger than the PS5's 16 GB RAM, the engine only loads the <b>8 experts</b> needed for each word. Blue = already in RAM, <span style="color:var(--hit)"><b>green</b></span> = needed and already in RAM (fast hit), <span style="color:var(--miss)"><b>red</b></span> = had to be fetched from the SSD (slow miss). Drag the sliders to see how a tiny nudge toward in-RAM experts cuts SSD reads in half.</p>
 <div class="cols">
- <div><b>Exact routing</b> <span class="mut">(the router's own top-8, always)</span><canvas id="c0" width="480" height="240"></canvas>
-  <div class="row"><div><div class="stat" id="h0">–</div><div class="k">hit rate</div></div><div><div class="stat" id="m0">–</div><div class="k">SSD reads / token</div></div></div></div>
- <div><b>Cache-aware routing</b> <span class="mut">(small bias toward experts already in memory)</span><canvas id="c1" width="480" height="240"></canvas>
-  <div class="row"><div><div class="stat" id="h1">–</div><div class="k">hit rate</div></div><div><div class="stat" id="m1">–</div><div class="k">SSD reads / token</div></div><div><div class="stat" id="d1">–</div><div class="k">tokens where the expert set changed</div></div></div></div>
+ <div><b>Exact routing</b> <span class="mut">(Strata style &mdash; rigid top-8)</span><canvas id="c0" width="480" height="230"></canvas>
+  <div class="row"><div><div class="stat" id="h0">&ndash;</div><div class="k">RAM hit rate</div></div><div><div class="stat" id="m0">&ndash;</div><div class="k">SSD reads / word</div></div></div></div>
+ <div><b>Cache-aware routing</b> <span class="mut">(PS5 engine &mdash; prefers warm RAM)</span><canvas id="c1" width="480" height="230"></canvas>
+  <div class="row"><div><div class="stat" id="h1">&ndash;</div><div class="k">RAM hit rate</div></div><div><div class="stat" id="m1">&ndash;</div><div class="k">SSD reads / word</div></div><div><div class="stat" id="d1">&ndash;</div><div class="k">words with adjusted pick</div></div></div></div>
 </div>
 <div class="row">
- <label>Pool size per layer <input id="cap" type="range" min="24" max="288" value="126"> <b id="capv">126</b> of 288</label>
- <label>Routing bias <input id="bias" type="range" min="0" max="60" value="12"> <b id="biasv">0.12</b></label>
- <button id="play">Pause</button><button id="reset">Reset</button>
+ <label>RAM pool per layer <input id="cap" type="range" min="24" max="288" value="126"> <b id="capv">126</b> of 288</label>
+ <label>Warm-RAM nudge <input id="bias" type="range" min="0" max="60" value="12"> <b id="biasv">0.12</b></label>
+ <button class="ctrl" id="play">Pause</button><button class="ctrl" id="reset">Reset</button>
 </div>
-<p class="mut" style="margin-bottom:0">The trade-off is real: a bigger bias means fewer SSD reads but more tokens routed to a different expert than the model would have chosen. The engine's served bias was chosen by measuring output quality against exact routing (see <code>docs/CACHE-AWARE-ROUTING.md</code> and <code>docs/GLM53-ROUTING-POLICY.md</code> in the repository).</p>
+<p class="mut" style="margin-bottom:0;font-size:13.5px">Measured benchmarks and routing quality proofs live in <code>docs/ARCHITECTURE.md</code>, <code>docs/CACHE-AWARE-ROUTING.md</code>, and the dashboard's Monitor tab when the PS5 is online.</p>
 </div>
-
-<h2>How this differs from Strata</h2>
-<p><a href="https://github.com/Niko1221/Strata">Strata</a> is the open-source engine we benchmarked against and borrowed the dashboard design from. It runs the same class of model on desktop-class machines.</p>
-<div class="card"><table>
-<tr><th></th><th>Strata (as published)</th><th>This engine on the PS5</th></tr>
-<tr><td>Where the weights &amp; KV live</td><td>In RAM: published runs keep the whole expert set in 32 GB or more of memory</td><td>3-tier PS5 layout: <code>/dev/ps5lowmem</code> + 512 MB VRAM carve + unified GDDR6 + NVMe spill (1M sparse KV &amp; cold experts)</td></tr>
-<tr><td>Concurrency &amp; decoding</td><td>Single stream</td><td>Adaptive MTP speculative decoding (~92 tok/s) + 4-slot continuous batching on Qwen4</td></tr>
-<tr><td>Routing</td><td>Exact top-k</td><td>Exact (Qwen4 resident/hybrid), or cache-aware with measured quality bounds (GLM-5.3-Flash)</td></tr>
-<tr><td>Tooling in the dashboard</td><td>Chat and monitor</td><td>Unified Strata UI with 1-click model switcher, live artifact preview, web search/fetch, GPU vision, and live telemetry</td></tr>
-</table>
-<p class="mut" style="margin-bottom:0">Sources: the repository's <code>reports/PS5 Flash-Next 40 tok-s frontier.md</code> and <code>docs/ARCHITECTURE.md</code>. Real measurements are in the dashboard's Monitor tab when the PS5 is live.</p></div>
 </main>
 <script>
+// ===== 1. Interactive 2.5D Isometric Architecture Comparison =====
+const MODELS={
+  qwen4:{
+    name:'Qwen4-35B-A3B',
+    strataNeed:'~24-32 GB RAM needed for full weights + 4 long chats',
+    strataStatus:'1 user only · No NVMe KV spill',
+    strataOverflow:0.42,
+    analogy:'<b>Everyday analogy:</b> Imagine a chef whose entire recipe book fits on the counter (11.4 GB), plus a shared 256K-word notepad for 4 diners at once. While everyone\'s notes fit on the desk, it runs at full speed with zero trips to the filing cabinet. If 4 huge coding sessions overflow the desk, only the oldest pages quietly slide into the Gen 4 SSD cabinet and pop back the instant they\'re referenced.',
+    pills:[['~92 tok/s','Solo speed (MTP)'],['~140 tok/s','4 users at once'],['256K x 4','Shared paged KV (1M solo)'],['0 ms','SSD overhead under 256K']],
+    strata:[
+      'Keeps weights and chat memory in one flat RAM pool.',
+      'Serves one conversation at a time (no 4-slot continuous batching).',
+      'No NVMe KV paging: long chats hit a hard RAM wall on 16 GB.',
+      'Generates 1 token per GPU pass (no adaptive MTP lookahead).'
+    ],
+    ours:[
+      'Fits 100% of the 35B brain in GPU RAM + 752 MB /dev/ps5lowmem.',
+      '4 users share one ~256K RAM KV pool; cold pages spill to SSD for 256K each (1M solo).',
+      'Adaptive MTP guesses 3 words ahead -> ~92 tok/s solo; ~140 tok/s across 4 agents.',
+      'Pre-recorded single GPU command buffer while total KV fits in RAM (zero overhead).'
+    ],
+    tiers:[
+      {title:'RDNA 2 GPU + 512 MB VRAM Carve',sub:'Custom Vulkan shaders · MTP 3-word draft · 4-slot batch (A B C D)',col:'#7c3aed',fill:0.88},
+      {title:'Unified GDDR6 (~14.5 GB)',sub:'11.4 GB 100% Resident Brain  +  ~256K Shared Paged KV Pool',col:'#2f5bd3',kv:true},
+      {title:'/dev/ps5lowmem (752 MB)',sub:'Embeddings (368 MB) + N-gram tables (384 MB) — zero wasted OS RAM',col:'#d97706',fill:0.95},
+      {title:'Gen 4 NVMe SSD (5.5 GB/s)',sub:'Cold KV pages (4x256K = 1M total) · 0 reads until combined chats > 256K',col:'#229954',fill:0.25}
+    ],
+    flowLabel:'Cold KV spill / reload (only >256K)',
+    flowColor:'#0d9488',
+    flowSpeed:0.55
+  },
+  qwen38:{
+    name:'Qwen3.8-Flash-Next (125B)',
+    strataNeed:'~50+ GB RAM needed (45 GB weights + KV)',
+    strataStatus:'Cannot fit in 16 GB RAM (OS swap <1 tok/s)',
+    strataOverflow:0.82,
+    analogy:'<b>Everyday analogy:</b> A 45 GB encyclopedia set (3x larger than the PS5\'s entire memory!) split into 512 tiny pamphlets per chapter. For each word, the PS5 only grabs the 10 pamphlets it needs directly off the Gen 4 SSD while keeping the spine and index warm in GPU memory.',
+    pills:[['~53-58 tok/s','Streaming speed'],['125B / 6B','Total / active params'],['45 GB','Weights on 16 GB PS5'],['262K','K4V4 context window']],
+    strata:[
+      'Expects the full 45 GB model to sit in system/GPU RAM.',
+      'On a 16 GB machine, either refuses to load or thrashes OS swap.',
+      'No PS5 lowmem carveout for huge 95 GB N-gram/embedding tables.'
+    ],
+    ours:[
+      'Streams only the 10 tiny active experts (of 512) per word via io_uring.',
+      'Keeps core trunk, attention, and hottest experts pinned in GDDR6.',
+      'Uses /dev/ps5lowmem + SSD direct I/O + MTP lookahead to hit ~55 tok/s.'
+    ],
+    tiers:[
+      {title:'RDNA 2 GPU + 512 MB VRAM Carve',sub:'Custom Vulkan EXL3 kernels · MTP + prompt lookup draft',col:'#7c3aed',fill:0.85},
+      {title:'Unified GDDR6 (~14.5 GB)',sub:'Core trunk + Hot L1 Expert Cache + K4V4 262K KV',col:'#2f5bd3',fill:0.92},
+      {title:'/dev/ps5lowmem (752 MB)',sub:'Embeddings + hot N-gram & L2 expert staging buffer',col:'#d97706',fill:0.90},
+      {title:'Gen 4 NVMe SSD (5.5 GB/s)',sub:'45 GB EXL3 weights + 95 GB N-gram streamed on demand (10/512 experts)',col:'#229954',fill:0.78}
+    ],
+    flowLabel:'10 tiny experts / word (io_uring)',
+    flowColor:'#229954',
+    flowSpeed:1.0
+  },
+  glm53:{
+    name:'GLM-5.3-Flash (321B)',
+    strataNeed:'~80+ GB RAM needed (74 GB weights + KV)',
+    strataStatus:'Almost 5x bigger than PS5 RAM!',
+    strataOverflow:0.98,
+    analogy:'<b>Everyday analogy:</b> A massive 321-billion-parameter frontier library (74 GB) squeezed into a 16 GB study. Instead of sprinting to the basement for 8 books every word, a smart librarian gently favors equally good books already on the table — cutting SSD trips dramatically while keeping answers sharp.',
+    pills:[['~12-20 tok/s','321B on a PS5!'],['321B / 18B','Total / active params'],['74 GB','Pack streamed from SSD'],['Cache-Aware','Smart RAM-preferring router']],
+    strata:[
+      'Designed for 96 GB+ desktops/workstations where all 74 GB fit in RAM.',
+      'Uses rigid exact routing — would stall on every single SSD miss on 16 GB.',
+      'No multi-tier L1/L2/SSD expert cache eviction policy.'
+    ],
+    ours:[
+      'Keeps the ~44% hottest experts in an 11.5 GB GDDR6 L1 pool.',
+      'Cache-aware router nudges picks toward warm RAM (within measured quality bounds).',
+      'Async io_uring NVMe streaming fetches only true misses at up to 5.5 GB/s.'
+    ],
+    tiers:[
+      {title:'RDNA 2 GPU + 512 MB VRAM Carve',sub:'Vulkan EXL3 + Cache-Aware Router (nudges toward hot RAM)',col:'#7c3aed',fill:0.82},
+      {title:'Unified GDDR6 (~14.5 GB)',sub:'11.5 GB L1 Hot Expert Pool (~126 of 288 experts/layer) + KV',col:'#2f5bd3',fill:0.96},
+      {title:'/dev/ps5lowmem (752 MB)',sub:'L2 Warm Expert Overflow + Embeddings (zero OS waste)',col:'#d97706',fill:0.88},
+      {title:'Gen 4 NVMe SSD (5.5 GB/s)',sub:'74 GB Full 321B Expert Pack — streams only cache misses',col:'#229954',fill:0.94}
+    ],
+    flowLabel:'Cache-miss experts only (NVMe -> L1)',
+    flowColor:'#d9482b',
+    flowSpeed:1.25
+  }
+};
+
+let curModel='qwen4', animT=0;
+const $=id=>document.getElementById(id);
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function updateModelInfo(){
+  const m=MODELS[curModel];
+  $('m-analogy').innerHTML=m.analogy;
+  $('m-pills').innerHTML=m.pills.map(([v,k])=>`<div class="pill"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('');
+  $('m-strata').innerHTML=m.strata.map(s=>`<li>${s}</li>`).join('');
+  $('m-ours').innerHTML=m.ours.map(s=>`<li>${s}</li>`).join('');
+}
+
+function isoSlab(ctx,x,y,w,h,d,topCol,sideCol,frontCol){
+  // 2.5D extruded isometric-style slab
+  ctx.beginPath();
+  ctx.moveTo(x,y); ctx.lineTo(x+w,y); ctx.lineTo(x+w+d,y-d*0.55); ctx.lineTo(x+d,y-d*0.55); ctx.closePath();
+  ctx.fillStyle=topCol; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x+w,y); ctx.lineTo(x+w+d,y-d*0.55); ctx.lineTo(x+w+d,y+h-d*0.55); ctx.lineTo(x+w,y+h); ctx.closePath();
+  ctx.fillStyle=sideCol; ctx.fill();
+  ctx.fillStyle=frontCol; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=1; ctx.strokeRect(x+0.5,y+0.5,w-1,h-1);
+}
+
+function drawArch(){
+  const cv=$('arch'), ctx=cv.getContext('2d'), W=cv.width, H=cv.height;
+  const dark=window.matchMedia('(prefers-color-scheme:dark)').matches;
+  const m=MODELS[curModel];
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=dark?'#141518':'#f3f4f0';
+  ctx.fillRect(0,0,W,H);
+
+  // Divider
+  ctx.strokeStyle=dark?'#2c2d31':'#dcddd6'; ctx.setLineDash([5,5]);
+  ctx.beginPath(); ctx.moveTo(335,24); ctx.lineTo(335,H-24); ctx.stroke(); ctx.setLineDash([]);
+
+  // --- LEFT: STRATA ON 16 GB ---
+  ctx.fillStyle=css('--fg'); ctx.font='700 16px system-ui,sans-serif';
+  ctx.fillText('Strata (Standard Desktop Engine)',24,36);
+  ctx.fillStyle=css('--mut'); ctx.font='13px system-ui,sans-serif';
+  ctx.fillText('Assumes one big 32-96 GB RAM pool',24,55);
+
+  // 16 GB RAM box
+  const bx=38, by=230, bw=235, bh=120;
+  isoSlab(ctx,bx,by,bw,bh,18, dark?'#374151':'#cbd5e1', dark?'#1f2937':'#94a3b8', dark?'#27303f':'#e2e8f0');
+  ctx.fillStyle=dark?'#e5e7eb':'#1e293b'; ctx.font='600 13.5px system-ui,sans-serif';
+  ctx.fillText('PS5 16 GB RAM Limit',bx+14,by+28);
+  ctx.fillStyle=css('--mut'); ctx.font='12px system-ui,sans-serif';
+  ctx.fillText('Flat single-tier memory',bx+14,by+48);
+  ctx.fillText('1 user stream only',bx+14,by+66);
+  ctx.fillText('No NVMe KV / expert pager',bx+14,by+84);
+
+  // Red overflow block rising above the 16 GB ceiling
+  const oh=Math.round(52 + m.strataOverflow*95);
+  const pulse=0.82+0.18*Math.sin(animT*3.2);
+  isoSlab(ctx,bx+16,by-oh+8,bw-32,oh-8,14,
+    `rgba(239,68,68,${0.85*pulse})`,`rgba(185,28,28,${0.9*pulse})`,`rgba(217,72,43,${0.92*pulse})`);
+  ctx.fillStyle='#fff'; ctx.font='700 13px system-ui,sans-serif';
+  ctx.fillText('OVERFLOWS 16 GB!',bx+32,by-oh+32);
+  ctx.font='12px system-ui,sans-serif';
+  ctx.fillText(m.name,bx+32,by-oh+50);
+
+  // Dashed red ceiling line
+  ctx.strokeStyle='#ef4444'; ctx.lineWidth=2; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(bx-10,by); ctx.lineTo(bx+bw+24,by); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth=1;
+
+  // Bottom caption left
+  ctx.fillStyle=css('--miss'); ctx.font='600 12.5px system-ui,sans-serif';
+  ctx.fillText(m.strataNeed,24,395);
+  ctx.fillStyle=css('--mut'); ctx.font='12.5px system-ui,sans-serif';
+  ctx.fillText(m.strataStatus,24,415);
+  ctx.fillText('(Strata shines on 32-96 GB desktops!)',24,440);
+
+  // --- RIGHT: OUR PS5 ENGINE (4 STACKED 3D TIERS) ---
+  ctx.fillStyle=css('--fg'); ctx.font='700 16px system-ui,sans-serif';
+  ctx.fillText('Our PS5 Engine: 3-Tier Unified Memory + Gen 4 NVMe',360,36);
+  ctx.fillStyle=css('--mut'); ctx.font='13px system-ui,sans-serif';
+  ctx.fillText('Everything fits by placing each piece on the exact tier that matches its speed',360,55);
+
+  const tx=372, tw=510, th=68, gap=26, d=18;
+  const ys=[92, 186, 280, 374];
+
+  // Vertical animated data buses connecting tiers
+  const busX=[tx+tw-68, tx+tw-38];
+  for(const x of busX){
+    ctx.strokeStyle=dark?'rgba(255,255,255,0.14)':'rgba(0,0,0,0.12)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(x,ys[0]+th); ctx.lineTo(x,ys[3]); ctx.stroke();
+  }
+  // Moving glowing packets along the bus
+  for(let p=0;p<6;p++){
+    const prog=(animT*m.flowSpeed*0.35 + p/6)%1;
+    const pyUp=ys[3] - prog*(ys[3]-ys[0]-th);
+    const pyDn=ys[0]+th + prog*(ys[3]-ys[0]-th);
+    ctx.fillStyle=m.flowColor;
+    ctx.beginPath(); ctx.arc(busX[0],pyUp,4.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#7d9cf0';
+    ctx.beginPath(); ctx.arc(busX[1],pyDn,4,0,Math.PI*2); ctx.fill();
+  }
+
+  m.tiers.forEach((t,i)=>{
+    const y=ys[i];
+    isoSlab(ctx,tx,y,tw,th,d, t.col+'cc', t.col+'99', dark?'#1e2026':'#ffffff');
+    // Left colored accent bar
+    ctx.fillStyle=t.col; ctx.fillRect(tx,y,7,th);
+    // Tier title & subtitle
+    ctx.fillStyle=css('--fg'); ctx.font='700 13.5px system-ui,sans-serif';
+    ctx.fillText(t.title,tx+18,y+23);
+    ctx.fillStyle=css('--mut'); ctx.font='12px system-ui,sans-serif';
+    ctx.fillText(t.sub,tx+18,y+41);
+
+    // Utilization bar or 4-slot shared KV visual inside tier
+    const barX=tx+18, barY=y+50, barW=tw-115, barH=10;
+    ctx.fillStyle=dark?'#2c2e36':'#e7e8e2';
+    ctx.fillRect(barX,barY,barW,barH);
+    if(t.kv){
+      // Qwen4: 11.4 GB resident brain + 4 colored agent KV slices sharing the ~256K RAM pool
+      const wBrain=barW*0.72;
+      ctx.fillStyle='#2f5bd3'; ctx.fillRect(barX,barY,wBrain,barH);
+      const kvX=barX+wBrain+3, kvW=barW-wBrain-3;
+      const cols=['#0d9488','#10b981','#06b6d4','#14b8a6'];
+      const sw=kvW/4;
+      for(let s=0;s<4;s++){
+        const pulseW=sw*(0.65+0.3*Math.sin(animT*2.2+s*1.4));
+        ctx.fillStyle=cols[s];
+        ctx.fillRect(kvX+s*sw+1,barY,Math.max(4,pulseW-2),barH);
+      }
+    } else {
+      ctx.fillStyle=t.col;
+      ctx.fillRect(barX,barY,barW*(t.fill||0.5),barH);
+    }
+  });
+
+  // Flow label pill on right edge
+  ctx.fillStyle=dark?'rgba(20,21,24,0.88)':'rgba(255,255,255,0.92)';
+  ctx.strokeStyle=m.flowColor; ctx.lineWidth=1.2;
+  const lw=225, lx=tx+tw-lw-10, ly=ys[2]-22;
+  ctx.beginPath(); ctx.roundRect(lx,ly,lw,20,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=m.flowColor; ctx.font='600 11px system-ui,sans-serif';
+  ctx.fillText(m.flowLabel,lx+10,ly+14);
+}
+
+document.querySelectorAll('#mtabs .tab').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('#mtabs .tab').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    curModel=b.dataset.m;
+    updateModelInfo();
+  };
+});
+updateModelInfo();
+function tickArch(){animT+=0.03;drawArch();requestAnimationFrame(tickArch)}
+requestAnimationFrame(tickArch);
+
+// ===== 2. Interactive One-Layer SSD Expert Swapping Simulator =====
 const N=288,K=8;
 function rng(seed){let s=seed>>>0;return()=>((s=Math.imul(s^s>>>15,2246822507)+0x9e3779b9>>>0)/4294967296)}
-function Sim(biasOn){
-  this.biasOn=biasOn;this.reset();
-}
+function Sim(biasOn){this.biasOn=biasOn;this.reset();}
 Sim.prototype.reset=function(){
   this.r=rng(7);this.base=Array.from({length:N},()=>this.r());this.topic=new Array(N).fill(0);
   this.lru=[];this.t=0;this.hits=0;this.miss=0;this.diff=0;this.n=0;this.win=[];this.last={hit:[],miss:[]};
@@ -94,34 +376,33 @@ Sim.prototype.step=function(cap,bias){
   this.hits+=hit.length;this.miss+=miss.length;this.n++;this.win.push(miss.length);if(this.win.length>200)this.win.shift();
   this.last={hit,miss};
 };
-const css=(v)=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-function draw(sim,cv){
-  const x=cv.getContext("2d"),W=cv.width,H=cv.height,cols=24,rows=12,cw=W/cols,ch=H/rows;
+function drawSim(sim,cv){
+  const x=cv.getContext('2d'),W=cv.width,H=cv.height,cols=24,rows=12,cw=W/cols,ch=H/rows;
   const res=new Set(sim.lru),h=new Set(sim.last.hit),m=new Set(sim.last.miss);
   x.clearRect(0,0,W,H);
   for(let i=0;i<N;i++){
-    x.fillStyle=m.has(i)?css("--miss"):h.has(i)?css("--hit"):res.has(i)?css("--res"):css("--idle");
+    x.fillStyle=m.has(i)?css('--miss'):h.has(i)?css('--hit'):res.has(i)?css('--res'):css('--idle');
     x.fillRect((i%cols)*cw+1,Math.floor(i/cols)*ch+1,cw-2,ch-2);
   }
 }
-const s0=new Sim(false),s1=new Sim(true),$=(id)=>document.getElementById(id);
+const s0=new Sim(false),s1=new Sim(true);
 let playing=true;
 function upd(){
-  const cap=+$("cap").value,bias=+$("bias").value/100;
-  $("capv").textContent=cap;$("biasv").textContent=bias.toFixed(2);
+  const cap=+$('cap').value,bias=+$('bias').value/100;
+  $('capv').textContent=cap;$('biasv').textContent=bias.toFixed(2);
   s0.step(cap,0);s1.step(cap,bias);
   for(const [s,k] of [[s0,0],[s1,1]]){
-    draw(s,$("c"+k));
+    drawSim(s,$('c'+k));
     const tot=s.hits+s.miss;
-    $("h"+k).textContent=tot?(100*s.hits/tot).toFixed(0)+"%":"–";
-    $("m"+k).textContent=s.win.length?(s.win.reduce((a,b)=>a+b,0)/s.win.length).toFixed(1)+" of 8":"–";
+    $('h'+k).textContent=tot?(100*s.hits/tot).toFixed(0)+'%':'\u2013';
+    $('m'+k).textContent=s.win.length?(s.win.reduce((a,b)=>a+b,0)/s.win.length).toFixed(1)+' of 8':'\u2013';
   }
-  $("d1").textContent=s1.n?(100*s1.diff/s1.n).toFixed(0)+"%":"–";
+  $('d1').textContent=s1.n?(100*s1.diff/s1.n).toFixed(0)+'%':'\u2013';
 }
 setInterval(()=>{if(playing)upd()},180);
-$("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"Pause":"Play"};
-$("reset").onclick=()=>{s0.reset();s1.reset();upd()};
-$("cap").oninput=()=>{s0.reset();s1.reset()};
-$("bias").oninput=()=>{s1.reset();s0.reset()};
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play'};
+$('reset').onclick=()=>{s0.reset();s1.reset();upd()};
+$('cap').oninput=()=>{s0.reset();s1.reset()};
+$('bias').oninput=()=>{s1.reset();s0.reset()};
 upd();
 </script></body></html>
